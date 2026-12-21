@@ -526,8 +526,8 @@ function afterRoomRender() {
 }
 
 function refreshChat() {
+  const c = $('#composerBox'); if (c) c.innerHTML = composerHTML();   // 先放提醒框，再捲到底，最後一則才不會被擋住
   const s = $('#chatStream'); if (s) { s.innerHTML = chatHTML(); s.scrollTop = s.scrollHeight; }
-  const c = $('#composerBox'); if (c) c.innerHTML = composerHTML();
   const st = App.state, done = st.room.idx >= paras().length;
   document.querySelectorAll('[data-act="send"],[data-act="hint"]').forEach(b => { b.disabled = !!App.busy || done; });
 }

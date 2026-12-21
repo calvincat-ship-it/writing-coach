@@ -211,9 +211,11 @@ textarea { resize: vertical; min-height: 70px; }
 .t-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .form-row { display: grid; grid-template-columns: 7em 1fr; gap: 8px 10px; align-items: center; margin-bottom: 10px; }
 .asg { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; }
-.copy-box { display: flex; gap: 8px; }
+.copy-box { display: flex; gap: 8px; align-items: center; }
+.copy-box input, .copy-box select { flex: 1; min-width: 0; }
+.copy-box .btn { flex: none; white-space: nowrap; }
 .copy-box input { font-size: 13px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin: 10px 0 14px; }
 .kpi { background: var(--bg); border-radius: 12px; padding: 10px 14px; }
 .kpi b { display: block; font-size: 24px; color: var(--teal-d); }
 .kpi span { font-size: 13px; color: var(--sub); }

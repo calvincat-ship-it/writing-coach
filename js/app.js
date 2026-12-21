@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.10';
+const APP_VERSION = 'v1.20';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -199,7 +199,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { tra
 function paperText(st) { return st.room.paper.filter(p => p && p.trim()).map(p => p.trim()).join('\n'); }
 function reviewText(rv) {
   if (!rv) return '';
-  return `優點：${(rv.good || []).join('；')}\n建議：${(rv.improve || []).map(x => x.where + '：' + x.tip).join('；')}\n提醒：${(rv.words || []).join('；')}\n鼓勵：${rv.cheer || ''}`;
+  const j = a => a.map(s => String(s).trim().replace(/[。；]+$/, '')).filter(Boolean).join('；') + (a.length ? '。' : '');
+  return `優點：${j(rv.good || [])}\n建議：${j((rv.improve || []).map(x => x.where + '：' + x.tip))}\n提醒：${j(rv.words || [])}\n鼓勵：${rv.cheer || ''}`;
 }
 function summaryOf(st) {
   const essay = paperText(st);
@@ -847,13 +848,12 @@ const Teacher = {
     let st = null; try { st = typeof row.state === 'string' ? JSON.parse(row.state) : row.state; } catch (e) { st = null; }
     const sec = (title, mine, s, n) => `<h3>${title}</h3><div class="small">${mine}</div>
       ${s && s.comment ? `<div class="ai-card comment"><b>AI 評論</b>：${esc(s.comment.good)}<ul>${(s.comment.tips || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : `<p class="small muted">${s && s.skipped ? '學生選擇略過 AI 評論' : '沒有請 AI 評論'}</p>`}${s && s.analysis ? analysisCard(n, s.analysis) : ''}`;
-    let html = `<div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${esc(row.title)}</h2><button class="btn plain sm" data-act="tClose">關閉</button></div>`;
+    const hasEssay = String(row.essay || '').trim().length > 0;
+    let html = `<div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${esc(row.title)}</h2>
+      <div class="btn-row" style="margin:0">${hasEssay ? `<button class="btn ghost sm" data-act="tWordOne" data-k="${esc(row.seat + '|' + row.aid)}">📄 下載 Word</button>` : ''}<button class="btn plain sm" data-act="tClose">關閉</button></div></div>`;
     html += Insight.detailHTML(row);
-    if (st && st.demo) {
-      html += `<p class="demo-note">示範資料：這位虛構同學只有寫作歷程數據，沒有作文內容。</p>`;
-      const md = $('#modal'); md.innerHTML = `<div class="modal-box">${html}</div>`; md.hidden = false; return;
-    }
-    if (st) {
+    if (st && st.demo) html += `<p class="demo-note">示範資料：虛構同學，只有座號；寫作室對話只記錄次數，${hasEssay ? '作文是示範內容。' : '還沒有繳交作文。'}</p>`;
+    if (st && !st.demo) {
       html += sec('① 題目分析', `關鍵詞：${esc(st.s1.keywords)}<br>要寫什麼：${esc(st.s1.meaning)}<br>重點：${esc(st.s1.focus)}`, st.s1, 1);
       html += sec('② 文體選擇', `文體：${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}<br>理由：${esc(st.s2.reason)}`, st.s2, 2);
       html += sec('③ 文章架構', st.s3.paras.map((p, i) => `第 ${i + 1} 段（${esc(p.role)}）：${esc(p.plan)}`).join('<br>'), st.s3, 3);
@@ -895,6 +895,8 @@ const Teacher = {
     tView: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) Teacher.detail(r); },
     tClose: () => { $('#modal').hidden = true; },
     tCsv: () => Insight.csv(Teacher),
+    tWord: () => WCDocx.exportClass(Teacher, Insight.aid),
+    tWordOne: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) WCDocx.exportOne(Teacher, r); },
     tDemoLoad: async () => {
       if (Object.keys(LS.get('wc_demo_works', {})).some(k => k.endsWith('|m1')) && !confirm('會用 28 人的示範班級資料，取代這台電腦上「我最難忘的一天」的示範紀錄。確定嗎？')) return;
       Insight.demoClass(); Teacher.cfg = LS.get('wc_demo_config', Teacher.cfg); await Teacher.load(true); Teacher.draw(); toast('已載入示範班級資料（全為虛構）');

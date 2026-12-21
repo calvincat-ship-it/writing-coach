@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.20';
+const APP_VERSION = 'v1.30';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -235,7 +235,7 @@ function topbar() {
   const st = App.state, cfg = App.cfg || {};
   const mode = API.demo ? '<span class="chip demo">示範模式</span>' : `<span class="chip">已連線${cfg.className ? '：' + esc(cfg.className) : ''}</span>`;
   return `<header class="topbar">
-    <div class="brand">✏️ 寫作引導小教練</div>
+    <div class="brand">${mascot('mini')}寫作引導小教練</div>
     <div class="top-right">${mode}
       <span id="syncChip" class="chip warn ${App.syncErr ? '' : 'hidden'}" title="作品還沒存到老師的試算表，會自動重試">⚠ 尚未同步</span>
       ${st ? `<span class="chip">${esc(st.seat)} 號｜${esc(st.title)}</span><button class="link-btn" data-act="home">換人／換題目</button>` : ''}
@@ -245,10 +245,11 @@ function topbar() {
 
 function stepper() {
   const st = App.state;
+  const cls = n => st.stage === n ? 'now' : (n < st.stage || n <= st.maxStage && n !== st.stage && n < 5 ? 'done' : '');
   const steps = [1, 2, 3, 4, 5].map(n => {
-    const cls = st.stage === n ? 'now' : (n < st.stage || n <= st.maxStage && n !== st.stage && n < 5 ? 'done' : '');
-    const can = n <= st.maxStage && n !== st.stage && n < 5;
-    return `<button class="step ${cls}" ${can ? `data-act="goto" data-n="${n}"` : 'disabled'}><span class="num">${cls === 'done' ? '✓' : n}</span><span class="label">${STAGE_NAMES[n]}</span></button>`;
+    const m = STAGE_META[n], c = cls(n), can = n <= st.maxStage && n !== st.stage && n < 5;
+    return `${n > 1 ? `<span class="trail ${cls(n - 1) === 'done' ? 'done' : ''}" aria-hidden="true"></span>` : ''}<button class="step ${c}" style="--c:${m.color};--s:${m.soft}" ${can ? `data-act="goto" data-n="${n}"` : 'disabled'}
+      aria-label="第 ${n} 站 ${STAGE_NAMES[n]}${c === 'done' ? '（完成）' : c === 'now' ? '（現在在這裡）' : ''}"><span class="num">${m.icon}${c === 'done' ? '<i class="ok">✓</i>' : ''}</span><span class="label">${STAGE_NAMES[n]}</span></button>`;
   }).join('');
   return `<nav class="stepper">${steps}</nav>`;
 }
@@ -260,6 +261,7 @@ function render() {
   else if (st.stage <= 3) body = viewStage(st.stage);
   else if (st.stage === 4) body = viewRoom();
   else body = viewDone();
+  $('#app').className = 'kid';
   $('#app').innerHTML = topbar() + (st ? stepper() : '') + `<main>${body}</main>`;
   if (st && st.stage === 4) afterRoomRender();
 }
@@ -271,32 +273,28 @@ function viewStart() {
   const band = fixedBand ? cfg.band : pk.band;
   const list = assignmentsFor(cfg, band);
   const seats = Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1)
-    .map(n => `<button class="${String(n) === pk.seat ? 'on' : ''}" data-act="seat" data-v="${n}">${n}</button>`).join('');
-  const topics = list.map(a => `<button class="topic ${a.id === pk.aid ? 'on' : ''}" data-act="topic" data-v="${esc(a.id)}"><b>${esc(a.title)}</b><span>${esc(a.desc || '')}</span></button>`).join('');
+    .map(n => `<button class="${String(n) === pk.seat ? 'on' : ''}" data-act="seat" data-v="${n}" aria-label="${n} 號">${n}</button>`).join('');
+  const topics = list.map(a => `<button class="topic ${a.id === pk.aid ? 'on' : ''}" data-act="topic" data-v="${esc(a.id)}"><span class="ti">${TOPIC_ICONS[a.bank || a.id] || '📝'}</span>
+    <span class="tt"><b>${esc(a.title)}</b><span>${esc(a.desc || '')}</span></span>${a.id === pk.aid ? '<span class="tick">✓</span>' : ''}</button>`).join('');
   const saved = pk.seat && pk.aid ? LS.get(stateKey(pk.seat, pk.aid), null) : null;
   const bandSwitch = fixedBand ? `<p class="muted small">老師出的題目（${BANDS[cfg.band].name}）</p>`
-    : `<div class="band-toggle">${['mid', 'high'].map(b => `<button class="${b === band ? 'on' : ''}" data-act="band" data-v="${b}">${BANDS[b].name}</button>`).join('')}</div>`;
+    : `<div class="band-toggle">${['mid', 'high'].map(b => `<button class="${b === band ? 'on' : ''}" data-act="band" data-v="${b}">${BANDS[b].name}<small>${BANDS[b].grades}</small></button>`).join('')}</div>`;
+  const ready = pk.seat && pk.aid;
   return `<section class="start">
-    <div class="card hero">
-      <h1>寫作引導小教練</h1>
-      <p>跟著小教練一步一步想，作文由你自己寫。</p>
-      <ul class="flow-mini">
-        <li><b>① 題目分析</b><span>圈出關鍵詞，想清楚題目要你寫什麼。</span></li>
-        <li><b>② 文體選擇</b><span>決定要用哪一種文章來寫。</span></li>
-        <li><b>③ 文章架構</b><span>規劃每一段要寫什麼。</span></li>
-        <li><b>④ 寫作室</b><span>小教練提問、你回答，一段一段寫進稿紙。</span></li>
-      </ul>
-      <p class="note">每個環節都是：先自己想 → 可以請 AI 看看你的想法（也可以不用）→ 再看 AI 的分析。</p>
-      ${API.demo ? '<p class="note">⚙ 目前是示範模式：AI 回應由內建規則產生，作品只存在這台電腦。</p>' : ''}
+    <div class="hero">
+      <div class="hero-talk">${mascot('big')}<div class="bubble big">嗨！我是<b>小教練</b>。<br>我們一站一站完成作文，<br>作文要用<b>你自己的話</b>寫喔！</div></div>
+      <ol class="journey">${[1, 2, 3, 4].map(n => `<li style="--c:${STAGE_META[n].color};--s:${STAGE_META[n].soft}"><span class="ji">${STAGE_META[n].icon}</span><b>${STAGE_META[n].kid}</b>
+        <span>${['', '圈出題目的重要詞', '想想用哪種文章寫', '用故事山或漢堡排段落', '小教練問、你來寫'][n]}</span></li>`).join('')}</ol>
+      ${API.demo ? '<p class="note demo-line">⚙ 示範模式：小教練的回應由內建規則產生，作品只存在這台電腦。</p>' : ''}
     </div>
-    <div class="card">
-      <h2>1. 選你的座號</h2>
+    <div class="card pick">
+      <h2><span class="tn">1</span>我是幾號？</h2>
       <div class="seat-grid">${seats}</div>
-      <h2>2. 選題目</h2>
+      <h2><span class="tn">2</span>選一個題目</h2>
       ${bandSwitch}
       <div class="topic-list">${topics || '<p class="muted">老師還沒出題目喔。</p>'}</div>
-      ${saved ? `<div class="resume">你上次寫到「${STAGE_NAMES[saved.stage]}」，按下開始會接著寫。<button class="link-btn" data-act="restart">從頭開始</button></div>` : ''}
-      <button class="btn big orange" data-act="begin" ${pk.seat && pk.aid ? '' : 'disabled'}>開始寫作 →</button>
+      ${saved ? `<div class="resume">🔖 你上次寫到「${STAGE_NAMES[saved.stage]}」，按「出發」會接著寫。<button class="link-btn" data-act="restart">從頭開始</button></div>` : ''}
+      <button class="btn big orange go" data-act="begin" ${ready ? '' : 'disabled'}>${ready ? `🚀 ${esc(pk.seat)} 號，出發！` : (pk.seat ? '再選一個題目' : '先選座號和題目')}</button>
     </div>
   </section>`;
 }
@@ -310,8 +308,8 @@ const STAGE_INFO = {
 
 function stageReady(n) {
   const st = App.state;
-  if (n === 1) return countChars(st.s1.keywords) >= 1 && countChars(st.s1.meaning) >= 4 && countChars(st.s1.focus) >= 4;
-  if (n === 2) return !!st.s2.genre && (st.s2.genre !== 'practical' || !!st.s2.sub) && countChars(st.s2.reason) >= 4;
+  if (n === 1) return countChars(st.s1.keywords) >= 1 && ownChars('s1.meaning', st.s1.meaning) >= 3 && ownChars('s1.focus', st.s1.focus) >= 4;
+  if (n === 2) return !!st.s2.genre && (st.s2.genre !== 'practical' || !!st.s2.sub) && ownChars('s2.reason', st.s2.reason) >= 4;
   if (n === 3) return st.s3.paras.length > 0 && st.s3.paras.every(p => countChars(p.plan) >= 3);
   return false;
 }
@@ -319,94 +317,111 @@ function stageReady(n) {
 function viewStage(n) {
   const st = App.state, info = STAGE_INFO[n];
   const left = n === 1 ? leftS1() : n === 2 ? leftS2() : leftS3();
-  return `<div class="stage-head"><div><h1>${['', '①', '②', '③'][n]} ${info.title}</h1><p class="muted">${info.lead}</p></div>
+  const m = STAGE_META[n], tip = ['', '先點題目裡重要的字，把它圈起來！再完成下面兩個任務。', '題目要你做什麼？選一種最適合的文章來寫。', '先想好每一段要寫什麼，寫重點就好，不用寫成句子。'][n];
+  return `<div class="stage-hero" style="--c:${m.color};--s:${m.soft}"><span class="sh-icon">${m.icon}</span>
+      <div><div class="sh-kicker">第 ${n} 站・${m.kid}</div><h1>${info.title}</h1></div>
       <span class="code-tag" title="國語文課綱學習表現">課綱 ${esc(info.code[st.band])}</span></div>
     <div class="stage-grid">
-      <div class="card"><div class="panel-title"><span class="badge">1</span>我自己想</div>${left}</div>
+      <div class="card mine" style="--c:${m.color};--s:${m.soft}"><div class="talk">${mascot()}<div class="bubble">${tip}</div></div>${left}</div>
       <div class="card coach" id="coach">${coachPanel(n)}</div>
     </div>`;
 }
 
+function starterChips(path) {
+  return `<div class="starters">${(STARTERS[path] || []).map(s => `<button type="button" data-act="starter" data-path="${path}" data-v="${esc(s[2])}"><span>${s[0]}</span>${esc(s[1])}</button>`).join('')}</div>`;
+}
+function task(no, title, body, done) {
+  return `<div class="task ${done ? 'done' : ''}"><div class="task-h"><span class="tn">${done ? '✓' : no}</span>${title}</div>${body}</div>`;
+}
+
 function leftS1() {
   const s = App.state.s1, title = App.state.title;
-  const chars = [...title].map((c, i) => /[\s，。、？！：「」（）]/.test(c) ? `<span>${esc(c)}</span>` : `<button class="${s.marks[i] ? 'on' : ''}" data-act="mark" data-i="${i}">${esc(c)}</button>`).join('');
-  return `<div class="topic-box"><div class="muted small">題目（點一下字，可以圈出關鍵詞）</div>
-      <div class="char-pick">${chars}</div><div class="small">${esc(App.state.desc)}</div></div>
-    <div class="q"><label>題目裡最重要的詞是哪些？<span class="help">用「、」隔開，可以自己打</span></label>
-      <input type="text" id="kw" data-bind="s1.keywords" value="${esc(s.keywords)}" placeholder="點上面的字，或自己打"></div>
-    <div class="q"><label>這個題目要我寫什麼？<span class="help">要寫人、一件事、介紹東西，還是說出看法？範圍是什麼？</span></label>
-      <textarea data-bind="s1.meaning" placeholder="用自己的話說說看">${esc(s.meaning)}</textarea></div>
-    <div class="q"><label>我想表達的重點是什麼？<span class="help">寫完以後，想讓讀者知道什麼？</span></label>
-      <textarea data-bind="s1.focus" placeholder="我想讓讀者知道…">${esc(s.focus)}</textarea></div>`;
+  const chars = [...title].map((c, i) => /[\s，。、？！：「」（）]/.test(c) ? `<span>${esc(c)}</span>` : `<button class="${s.marks[i] ? 'on' : ''}" data-act="mark" data-i="${i}" aria-pressed="${!!s.marks[i]}">${esc(c)}</button>`).join('');
+  return task(1, '圈出題目裡最重要的詞', `<div class="topic-box"><div class="char-pick">${chars}</div><div class="small muted">${esc(App.state.desc)}</div></div>
+      <div class="kw-line"><span>🔑 我圈的詞</span><input type="text" id="kw" data-bind="s1.keywords" value="${esc(s.keywords)}" placeholder="點上面的字，或自己打"></div>`, countChars(s.keywords) >= 1)
+    + task(2, '這個題目要我寫什麼？', `${starterChips('s1.meaning')}<textarea data-bind="s1.meaning" placeholder="點上面的提示，再接著寫。例如：題目要我寫一件讓我忘不了的事">${esc(s.meaning)}</textarea>`, ownChars('s1.meaning', s.meaning) >= 3)
+    + task(3, '我最想讓讀者知道什麼？', `${starterChips('s1.focus')}<textarea data-bind="s1.focus" placeholder="寫完這篇作文，你最想讓讀者知道什麼？">${esc(s.focus)}</textarea>`, ownChars('s1.focus', s.focus) >= 4);
 }
 
 function leftS2() {
   const st = App.state, s = st.s2;
   const cards = Object.keys(GENRES).filter(k => GENRES[k].bands.includes(st.band)).map(k => {
     const g = GENRES[k];
-    return `<button class="genre ${s.genre === k ? 'on' : ''}" data-act="genre" data-v="${k}"><div class="gn">${g.icon} ${g.name}</div><div class="gk">${g.kid}</div><div class="gu">適合：${g.use}</div></button>`;
+    return `<button class="genre ${s.genre === k ? 'on' : ''}" data-act="genre" data-v="${k}" aria-pressed="${s.genre === k}"><span class="gi">${g.icon}</span><span class="gn">${g.name}</span><span class="gk">${g.kid}</span><span class="gu">✔ ${g.use}</span></button>`;
   }).join('');
-  const subs = s.genre === 'practical' ? `<div class="sub-pills">${PRACTICAL_SUBS[st.band].map(x => `<button class="${s.sub === x.key ? 'on' : ''}" data-act="sub" data-v="${x.key}">${x.name}</button>`).join('')}</div>` : '';
-  return `<p class="small muted">你在題目分析寫的重點：${esc(st.s1.focus)}</p>
-    <div class="q"><label>這篇作文要用哪一種文體？</label><div class="genre-grid">${cards}</div>${subs}</div>
-    <div class="q"><label>我為什麼選這個文體？</label><textarea data-bind="s2.reason" placeholder="說說看你的理由">${esc(s.reason)}</textarea></div>`;
+  const subs = s.genre === 'practical' ? `<div class="sub-pills"><span class="small">要寫哪一種？</span>${PRACTICAL_SUBS[st.band].map(x => `<button class="${s.sub === x.key ? 'on' : ''}" data-act="sub" data-v="${x.key}">${x.name}</button>`).join('')}</div>` : '';
+  return `${st.s1.focus ? `<p class="remind">🔖 你想讓讀者知道：${esc(st.s1.focus)}</p>` : ''}`
+    + task(1, '選一種文體', `<div class="genre-grid">${cards}</div>${subs}`, !!s.genre && (s.genre !== 'practical' || !!s.sub))
+    + task(2, '我為什麼選它？', `${starterChips('s2.reason')}<textarea data-bind="s2.reason" placeholder="說說看你的理由">${esc(s.reason)}</textarea>`, ownChars('s2.reason', s.reason) >= 4);
 }
 
 function leftS3() {
-  const st = App.state;
-  return `<p class="small muted">文體：<b>${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}</b>。照下面的段落，寫下每一段想寫的內容（寫重點就好，不用寫成完整句子）。</p>` +
-    st.s3.paras.map((p, i) => `<div class="plan-row"><div class="pr"><b>第 ${i + 1} 段・${esc(p.role)}</b><span class="small muted">${esc(p.hint)}</span></div>
-      <textarea data-bind="s3.paras.${i}.plan" placeholder="這一段我想寫…">${esc(p.plan)}</textarea></div>`).join('');
+  const st = App.state, P = st.s3.paras, col = paraColors(st.s3.key, P.length);
+  return `<p class="remind">📄 文體：<b>${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}</b>，分成 ${P.length} 段</p>${structPic(st.s3.key, P)}` +
+    P.map((p, i) => `<div class="plan-row ${countChars(p.plan) >= 3 ? 'done' : ''}" style="--pc:${col[i]}"><div class="pr"><span class="pn">${i + 1}</span><b>${esc(p.role)}</b><span class="small muted">${esc(p.hint)}</span></div>
+      <textarea data-bind="s3.paras.${i}.plan" placeholder="這一段我想寫…（寫重點就好）">${esc(p.plan)}</textarea></div>`).join('');
 }
 
 function coachPanel(n) {
   const st = App.state, s = st['s' + n], ready = stageReady(n);
   const busyC = App.busy === `s${n}_comment`, busyA = App.busy === `s${n}_analysis`;
-  const sub = (label, state) => `<span class="${state}">${label}</span>`;
-  const subs = `<div class="substeps">${sub('① 自己想', ready ? 'ok' : 'on')}${sub('② AI 看看我的想法（可略過）', s.comment ? 'ok' : s.skipped ? 'skip' : ready ? 'on' : '')}${sub('③ AI 的分析', s.analysis ? 'ok' : (s.comment || s.skipped) ? 'on' : '')}</div>`;
-  let html = `<div class="panel-title"><span class="badge ai">AI</span>小教練</div>${subs}`;
-  if (!ready && !s.analysis) return html + `<div class="wait-box">先在左邊寫好你的想法，<br>小教練就會來幫你看看！</div>`;
+  const sub = (icon, label, state) => `<span class="${state}">${state === 'ok' ? '✅' : icon} ${label}</span>`;
+  const subs = `<div class="substeps">${sub('✏️', '我自己想', ready ? 'ok' : 'on')}<i>›</i>${sub('🙋', '小教練看看（可略過）', s.comment ? 'ok' : s.skipped ? 'skip' : ready ? 'on' : '')}<i>›</i>${sub('💡', '小教練的分析', s.analysis ? 'ok' : (s.comment || s.skipped) ? 'on' : '')}</div>`;
+  let html = `<div class="coach-head">${mascot('', busyC || busyA ? 'wow' : 'smile')}<div><b>小教練</b><span class="small muted">我會幫你看看，但作文要你自己寫喔！</span></div></div>${subs}`;
+  if (!ready && !s.analysis) return html + `<div class="wait-box">✏️ 先完成左邊的任務，<br>我就來幫你看看！</div>`;
   if (s.comment) html += commentCard(s.comment, n);
   if (busyC) html += `<div class="ai-card comment"><span class="spinner"></span>小教練正在看你的想法…</div>`;
   if (!s.comment && !s.skipped && !s.analysis && !busyC) {
-    html += `<div class="choice-box">
-      <button class="btn orange" data-act="comment" data-n="${n}">② 請 AI 看看我的想法</button>
-      <button class="btn plain" data-act="skip" data-n="${n}">不用了，直接看 AI 的分析</button>
-      <p class="note">請 AI 看看你的想法，小教練會先說你哪裡想得好，再給建議。也可以略過，自己對照 AI 的分析。</p></div>`;
+    html += `<div class="choice-box"><p class="say">🎉 任務完成！要不要讓我看看你的想法？</p>
+      <button class="btn orange big" data-act="comment" data-n="${n}">🙋 請小教練看看我的想法</button>
+      <button class="btn plain" data-act="skip" data-n="${n}">不用了，直接看小教練的分析 ⏭</button></div>`;
   } else if (s.comment && !s.analysis && !busyA) {
-    html += `<div class="choice-box"><button class="btn orange" data-act="analysis" data-n="${n}">③ 看 AI 的分析</button>
-      ${s.comments < 3 ? `<button class="btn plain" data-act="comment" data-n="${n}" ${ready ? '' : 'disabled'}>我改好了，再請 AI 看一次</button>` : ''}
-      <p class="note">可以先照建議修改左邊的答案，再看 AI 的分析。</p></div>`;
+    html += `<div class="choice-box"><p class="say">可以照建議改一改左邊的答案，再往下走。</p>
+      <button class="btn orange big" data-act="analysis" data-n="${n}">💡 看小教練的分析</button>
+      ${s.comments < 3 ? `<button class="btn plain" data-act="comment" data-n="${n}" ${ready ? '' : 'disabled'}>🔁 我改好了，再看一次</button>` : ''}</div>`;
   }
   if (busyA) html += `<div class="ai-card analysis"><span class="spinner"></span>小教練正在分析…</div>`;
   if (s.analysis) {
     html += analysisCard(n, s.analysis);
-    html += `<div class="next-bar"><span class="note">對照一下，想修改就直接改左邊的答案。</span>
-      <button class="btn big" data-act="next" ${ready ? '' : 'disabled'}>下一步：${STAGE_NAMES[n + 1]} →</button></div>`;
+    html += `<div class="next-bar"><span class="note">和你的想法比一比，想改就直接改左邊。</span>
+      <button class="btn big next" data-act="next" style="--c:${STAGE_META[n + 1].color}" ${ready ? '' : 'disabled'}>下一站 ${STAGE_META[n + 1].icon} ${STAGE_NAMES[n + 1]} ➜</button></div>`;
   }
   return html;
 }
 
 function commentCard(c, n) {
-  return `<div class="ai-card comment"><h4>② 小教練看了你的想法</h4><div>👍 ${esc(c.good)}</div>
+  return `<div class="ai-card comment"><h4>🙋 小教練看了你的想法</h4><div class="good">👍 ${esc(c.good)}</div>
     ${(c.tips || []).length ? `<ul class="tips">${c.tips.map(t => `<li>💡 ${esc(t)}</li>`).join('')}</ul>` : ''}</div>`;
 }
 
 function analysisCard(n, a) {
   let inner = '';
   if (n === 1) {
-    inner = `<div class="kv"><b>關鍵詞</b>${(a.keywords || []).map(k => `<span class="kw">${esc(k)}</span>`).join('')}</div>
-      <div class="kv"><b>題目要你寫</b>${esc(a.meaning)}</div><div class="kv"><b>範圍</b>${esc(a.scope)}</div>
-      <div class="kv"><b>可以寫的方向</b><ul>${(a.directions || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
-      <div class="kv"><b>⚠ 小心離題</b>${esc(a.watch)}</div>`;
+    inner = `<div class="ana"><span class="ai-i">🔑</span><div><b>關鍵詞</b><div>${(a.keywords || []).map(k => `<span class="kw">${esc(k)}</span>`).join('')}</div></div></div>
+      <div class="ana"><span class="ai-i">🎯</span><div><b>題目要你寫</b><div>${esc(a.meaning)}</div></div></div>
+      <div class="ana"><span class="ai-i">📏</span><div><b>範圍</b><div>${esc(a.scope)}</div></div></div>
+      <div class="ana"><span class="ai-i">🌈</span><div><b>可以寫的方向</b><div class="ideas">${(a.directions || []).map(x => `<span>${esc(x)}</span>`).join('')}</div></div></div>
+      <div class="ana warn"><span class="ai-i">⚠️</span><div><b>小心離題</b><div>${esc(a.watch)}</div></div></div>`;
   } else if (n === 2) {
-    inner = `<div class="kv"><b>最適合</b><span class="kw">${esc(a.best)}</span> ${esc(a.reason)}</div>
-      ${(a.others || []).length ? `<div class="kv"><b>其他文體</b><ul>${a.others.map(o => `<li><b>${esc(o.genre)}</b>：${esc(o.note)}</li>`).join('')}</ul></div>` : ''}
-      <div class="kv"><b>你的選擇</b>${esc(a.about)}</div>`;
+    const g = Object.values(GENRES).find(x => String(a.best).startsWith(x.name));
+    inner = `<div class="best"><span>${g ? g.icon : '📄'}</span><div><small>最適合的文體</small><b>${esc(a.best)}</b></div></div><p>${esc(a.reason)}</p>
+      ${(a.others || []).length ? `<div class="ana"><span class="ai-i">🔄</span><div><b>其他文體呢？</b>${a.others.map(o => `<div><b>${esc(o.genre)}</b>：${esc(o.note)}</div>`).join('')}</div></div>` : ''}
+      <div class="ana"><span class="ai-i">🙂</span><div><b>你的選擇</b><div>${esc(a.about)}</div></div></div>`;
   } else {
-    inner = `<ol>${(a.paras || []).map(p => `<li><b>${esc(p.role)}</b>：${esc(p.hint)}</li>`).join('')}</ol><div class="kv">${esc(a.overall)}</div>`;
+    const col = paraColors(App.state.s3.key, (a.paras || []).length);
+    inner = `<div class="mini-blocks">${(a.paras || []).map((p, i) => `<div style="--pc:${col[i]}"><span class="pn">${i + 1}</span><b>${esc(p.role)}</b><span>${esc(p.hint)}</span></div>`).join('')}</div><p>${esc(a.overall)}</p>`;
   }
-  return `<div class="ai-card analysis"><h4>③ 小教練的分析</h4>${inner}</div>`;
+  return `<div class="ai-card analysis"><h4>💡 小教練的分析</h4>${inner}</div>`;
+}
+
+/* 打字時只更新任務的打勾狀態，不重畫左邊（游標才不會跳走） */
+function refreshTasks() {
+  const st = App.state; if (!st || st.stage > 3) return;
+  const s = st['s' + st.stage];
+  const ok = st.stage === 1 ? [countChars(s.keywords) >= 1, ownChars('s1.meaning', s.meaning) >= 3, ownChars('s1.focus', s.focus) >= 4]
+    : st.stage === 2 ? [!!s.genre && (s.genre !== 'practical' || !!s.sub), ownChars('s2.reason', s.reason) >= 4] : [];
+  document.querySelectorAll('.mine .task').forEach((el, i) => { el.classList.toggle('done', !!ok[i]); const tn = el.querySelector('.tn'); if (tn) tn.textContent = ok[i] ? '✓' : String(i + 1); });
+  if (st.stage === 3) document.querySelectorAll('.mine .plan-row').forEach((el, i) => el.classList.toggle('done', countChars((s.paras[i] || {}).plan) >= 3));
 }
 
 function stagePayload(n) {
@@ -457,39 +472,52 @@ function viewRoom() {
   const st = App.state, r = st.room, P = paras(), total = P.length, done = r.idx >= total;
   const words = countChars(r.paper.join('')), goal = BANDS[st.band].goal, pct = Math.min(100, Math.round(words / goal * 100));
   const canRedo = i => !r.redo && !App.busy && i !== r.idx && countChars(r.paper[i]) > 0;
-  const dots = P.map((p, i) => canRedo(i) ? `<button class="done" data-act="reopen" data-i="${i}" title="回到這一段，再多加一些細節">${i + 1}. ${esc(p.role)} 🔁</button>`
-    : `<span class="${i === r.idx ? 'now' : countChars(r.paper[i]) ? 'done' : ''}">${i + 1}. ${esc(p.role)}</span>`).join('');
+  const col = paraColors(st.s3.key, total);
+  const dots = P.map((p, i) => {
+    const state = i === r.idx ? 'now' : countChars(r.paper[i]) ? 'done' : '';
+    const inner = `<span class="pn">${state === 'done' ? '✓' : state === 'now' ? '✏️' : i + 1}</span>${esc(p.role)}`;
+    return `${i ? '<i class="road" aria-hidden="true"></i>' : ''}${canRedo(i) ? `<button class="done" style="--pc:${col[i]}" data-act="reopen" data-i="${i}" title="回到這一段，再多加一些細節">${inner}<em>🔁</em></button>`
+      : `<span class="${state}" style="--pc:${col[i]}">${inner}</span>`}`;
+  }).join('');
   const allFilled = P.every((_, i) => countChars(r.paper[i]) > 0);
+  const ideas = done ? '' : `<div class="idea-bar"><span>想寫得更具體？</span>${IDEAS.map(x => `<button type="button" data-act="idea" data-v="${esc(x[2])}"><b>${x[0]}</b>${x[1]}</button>`).join('')}</div>`;
   return `<div class="room-tabs"><button class="${App.pane === 'chat' ? 'on' : ''}" data-act="pane" data-v="chat">💬 寫作室</button>
       <button class="${App.pane === 'paper' ? 'on' : ''}" data-act="pane" data-v="paper">📝 稿紙 ${words} 字</button></div>
     <section class="room show-${App.pane}">
       <div class="pane chat-pane">
-        <div class="pane-head"><h2>💬 寫作室</h2><span class="small muted">${done ? '全部段落都完成了！點上面的段落可以回去加細節' : r.redo ? `正在擴寫第 ${r.idx + 1} 段：${esc(P[r.idx].role)}` : `正在寫第 ${r.idx + 1}／${total} 段：${esc(P[r.idx].role)}`}</span></div>
+        <div class="pane-head"><h2>💬 寫作室</h2><span class="room-now">${done ? '🎉 段落都完成了！點 ✓ 的段落可以回去加細節' : r.redo ? `🔁 正在幫第 ${r.idx + 1} 段加細節` : `✏️ 第 ${r.idx + 1}／${total} 段：<b>${esc(P[r.idx].role)}</b>`}</span></div>
         <div class="para-dots">${dots}</div>
         <div class="chat-stream" id="chatStream">${chatHTML()}</div>
         <div id="composerBox">${composerHTML()}</div>
+        ${ideas}
         <div class="chat-input">
-          <button class="btn plain sm" data-act="hint" ${done || App.busy ? 'disabled' : ''} title="想不出來時按這裡">💡 提示</button>
+          <button class="btn plain hint-btn" data-act="hint" ${done || App.busy ? 'disabled' : ''} title="想不出來時按這裡">💡<span>想不出來</span></button>
           <textarea id="msgInput" placeholder="${done ? '段落都寫完了，到稿紙讀一遍吧' : '回答小教練的問題，按 Enter 送出'}" ${done ? 'disabled' : ''}></textarea>
-          <button class="btn" data-act="send" ${done || App.busy ? 'disabled' : ''}>送出</button>
+          <button class="btn send-btn" data-act="send" ${done || App.busy ? 'disabled' : ''}>送出 ➤</button>
         </div>
       </div>
       <div class="pane paper-pane">
-        <div class="pane-head"><h2>📝 我的稿紙</h2>
-          <div class="wc"><span id="wcText">${words} / ${goal} 字</span><div class="wc-track"><div class="wc-bar ${pct >= 100 ? 'full' : ''}" id="wcBar" style="width:${pct}%"></div></div></div></div>
+        <div class="pane-head"><h2>📝 我的稿紙</h2>${wordMeter(words, goal)}</div>
         <div class="paper-body">
           <input type="text" class="essay-title" data-bind="room.essayTitle" value="${esc(r.essayTitle)}" aria-label="作文題目">
-          ${P.map((p, i) => `<div class="para-box"><label>第 ${i + 1} 段・${esc(p.role)}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
-            <textarea class="paper-text" data-bind="room.paper.${i}" data-paper="${i}" placeholder="${i < r.idx ? '' : '在寫作室聊完這一段，整理好就會出現在這裡。也可以直接在這裡寫。'}">${esc(r.paper[i] || '')}</textarea></div>`).join('')}
+          ${P.map((p, i) => `<div class="para-box" style="--pc:${col[i]}"><label><span class="pn">${i + 1}</span>${esc(p.role)}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
+            <textarea class="paper-text" data-bind="room.paper.${i}" data-paper="${i}" placeholder="${i < r.idx ? '' : '在寫作室聊完這一段，整理好就會出現在這裡。'}">${esc(r.paper[i] || '')}</textarea></div>`).join('')}
         </div>
         ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
         <div class="paper-foot">
-          <button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>AI 老師看作文中…' : '🌟 請 AI 老師看作文'}</button>
-          <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>📤 繳交給老師</button>
+          <button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>
+          <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>📤 交給老師</button>
           <button class="btn plain" data-act="download" ${words ? '' : 'disabled'}>💾 下載</button>
         </div>
       </div>
     </section>`;
+}
+
+/* 字數星星進度：一半一顆星、達到目標兩顆星 */
+function wordMeter(words, goal) {
+  const pct = Math.min(100, Math.round(words / goal * 100));
+  return `<div class="wc" title="目標 ${goal} 字"><div class="wc-track"><div class="wc-bar ${pct >= 100 ? 'full' : ''}" id="wcBar" style="width:${pct}%"></div>
+    <span class="star half ${pct >= 50 ? 'lit' : ''}" id="wcHalf">⭐</span><span class="star goal ${pct >= 100 ? 'lit' : ''}" id="wcGoal">🌟</span></div><span id="wcText"><b>${words}</b>／${goal} 字</span></div>`;
 }
 
 function chatHTML() {
@@ -499,13 +527,13 @@ function chatHTML() {
     if (!list.length) return;
     html += `<div class="divider"><span>── 第 ${i + 1} 段・${esc(P[i] ? P[i].role : '')} ──</span></div>`;
     list.forEach(m => {
-      if (m.who === 'ai') html += `<div class="msg ai"><span class="who">🤖 小教練</span>${esc(m.text)}${m.focus ? `<br><span class="focus">擴寫重點：${esc(m.focus)}</span>` : ''}</div>`;
+      if (m.who === 'ai') html += `<div class="msg-row">${mascot('ava')}<div class="msg ai">${esc(m.text)}${m.focus ? `<span class="focus">🎯 ${esc(m.focus)}</span>` : ''}</div></div>`;
       else if (m.who === 'me') html += `<div class="msg me">${esc(m.text)}</div>`;
-      else if (m.who === 'warn') html += `<div class="msg warn">${esc(m.text)}</div>`;
+      else if (m.who === 'warn') html += `<div class="msg warn">🙅 ${esc(m.text)}</div>`;
       else html += `<div class="msg sys">${esc(m.text)}</div>`;
     });
   });
-  if (App.busy === 'room_turn') html += `<div class="msg ai"><span class="spinner"></span>小教練想一想…</div>`;
+  if (App.busy === 'room_turn') html += `<div class="msg-row">${mascot('ava', 'wow')}<div class="msg ai thinking"><span class="dots"><i></i><i></i><i></i></span>小教練想一想…</div></div>`;
   return html;
 }
 
@@ -520,22 +548,26 @@ function composeDraft(i) {
 function composerHTML() {
   const r = App.state.room, i = r.idx;
   if (i >= paras().length || !r.ready[i]) return '';
-  if (!App.editingCompose) return `<div class="composer"><p>✨ 小教練覺得這一段的材料夠了！</p>
-      <div class="btn-row"><button class="btn orange sm" data-act="compose">整理成一段，送到稿紙</button><span class="note">也可以繼續回答，多加一點細節。</span></div></div>`;
-  return `<div class="composer"><p>✏️ ${r.redo ? '這是稿紙上原本的段落，加上你剛剛補充的話。' : '這是你剛剛說的話。'}把它整理成通順的一段：可以調整順序、加字、刪字。</p>
+  if (!App.editingCompose) return `<div class="composer ready"><p><b>⭐ 太棒了！這一段的材料夠了！</b></p>
+      <div class="btn-row"><button class="btn orange" data-act="compose">📝 整理成一段，送到稿紙</button><span class="note">也可以繼續回答，多加一點細節。</span></div></div>`;
+  return `<div class="composer"><p>✏️ ${r.redo ? '這是稿紙上原本的段落，加上你剛剛補充的話。' : '這是你剛剛說的話。'}讀一讀，把它改成<b>通順的一段</b>：可以調換順序、加字、刪字。</p>
     <textarea id="composeText">${esc(composeDraft(i))}</textarea>
-    <div class="btn-row" style="margin-top:8px"><button class="btn orange sm" data-act="toPaper">送到稿紙 →</button><button class="btn plain sm" data-act="composeCancel">再聊一下</button></div></div>`;
+    <div class="btn-row" style="margin-top:8px"><button class="btn orange" data-act="toPaper">送到稿紙 ➜</button><button class="btn plain" data-act="composeCancel">再聊一下</button></div></div>`;
 }
 
 function reviewHTML(rv) {
-  return `<div class="ai-card analysis"><h4>🌟 AI 老師的回饋</h4>
+  return `<div class="ai-card analysis"><h4>🌟 小教練看完你的作文</h4>
     <div class="kv"><b>寫得好</b><ul>${(rv.good || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
     <div class="kv"><b>可以再改</b><ul>${(rv.improve || []).map(x => `<li><b>${esc(x.where)}</b>：${esc(x.tip)}</li>`).join('')}</ul></div>
     ${(rv.words || []).length ? `<div class="kv"><b>小提醒</b><ul>${rv.words.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     <div>💪 ${esc(rv.cheer)}</div></div>`;
 }
 
+/* 稿紙依內容自動長高（一行 30px，對齊方格） */
+function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.max(94, Math.ceil((el.scrollHeight - 4) / 30) * 30 + 4) + 'px'; }
+
 function afterRoomRender() {
+  document.querySelectorAll('.kid .paper-text').forEach(autoGrow);
   const s = $('#chatStream'); if (s) s.scrollTop = s.scrollHeight;
   const r = App.state.room;
   if (!r.started && !App.busy) { r.started = true; openParagraph(); }
@@ -612,7 +644,7 @@ async function toPaper() {
   chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經送到稿紙！` });
   r.idx++;
   if (r.idx >= paras().length) {
-    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，修改後按「請 AI 老師看作文」。' });
+    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，改一改，再按「🌟 請小教練看作文」。' });
     if (window.innerWidth <= 960) App.pane = 'paper';
     sync(true); render();
   } else {
@@ -635,8 +667,13 @@ async function runReview() {
 
 function updateWordCount() {
   const st = App.state, words = countChars(st.room.paper.join('')), goal = BANDS[st.band].goal, pct = Math.min(100, Math.round(words / goal * 100));
-  const t = $('#wcText'); if (t) t.textContent = `${words} / ${goal} 字`;
+  const t = $('#wcText'); if (t) t.innerHTML = `<b>${words}</b>／${goal} 字`;
   const b = $('#wcBar'); if (b) { b.style.width = pct + '%'; b.classList.toggle('full', pct >= 100); }
+  const h = $('#wcHalf'), g = $('#wcGoal');
+  if (h && pct >= 50 && !h.classList.contains('lit')) { h.classList.add('lit'); toast('⭐ 寫到一半了，加油！'); }
+  if (g && pct >= 100 && !g.classList.contains('lit')) { g.classList.add('lit'); toast('🌟 達到目標字數了！'); }
+  if (h && pct < 50) h.classList.remove('lit');
+  if (g && pct < 100) g.classList.remove('lit');
   const allFilled = paras().every((_, i) => countChars(st.room.paper[i]) > 0);
   document.querySelectorAll('[data-act="review"],[data-act="submit"]').forEach(x => { x.disabled = !allFilled || !!App.busy; });
   const d = $('[data-act="download"]'); if (d) d.disabled = !words;
@@ -653,15 +690,20 @@ function downloadEssay() {
 /* ---------- 完成頁 ---------- */
 function viewDone() {
   const st = App.state, r = st.room, words = countChars(r.paper.join(''));
-  const used = n => st['s' + n].comments > 0 ? `有（${st['s' + n].comments} 次）` : '略過';
+  const goal = BANDS[st.band].goal;
+  const badges = [[1, '讀懂題目'], [2, '選好文體'], [3, '排好段落'], [4, '寫完作文']].map(([n, t]) => ({ icon: STAGE_META[n].icon, t, on: true }))
+    .concat([{ icon: '🌟', t: `達到 ${goal} 字`, on: words >= goal }, { icon: '💪', t: '沒有要求代寫', on: !st.counts.cheats }]);
+  const stars = badges.filter(b => b.on).length;
+  if (!App.cheered) { App.cheered = true; setTimeout(confetti, 200); }
   return `<div class="done-grid">
-    <div class="card"><h1>🎉 作文已經繳交給老師了！</h1>
-      <p class="muted">${API.demo ? '（示範模式：作品存在這台電腦的老師專區）' : '老師可以在老師專區看到你的作文和寫作過程。'}</p>
+    <div class="card done-card"><div class="trophy">🏆</div><h1>太棒了！你完成了一篇作文！</h1>
+      <p class="muted">${API.demo ? '（示範模式：作品存在這台電腦的老師專區）' : '老師可以看到你的作文和寫作過程。'}</p>
+      <div class="star-line" aria-label="得到 ${stars} 顆星">${badges.map(b => `<span class="${b.on ? 'on' : ''}">⭐</span>`).join('')}</div>
+      <div class="badges">${badges.map(b => `<div class="badge2 ${b.on ? 'on' : ''}"><span>${b.icon}</span>${esc(b.t)}</div>`).join('')}</div>
       <div class="stat-row"><div class="stat"><b>${words}</b><span>字數</span></div><div class="stat"><b>${paras().length}</b><span>段落</span></div>
         <div class="stat"><b>${st.counts.turns}</b><span>回答小教練</span></div><div class="stat"><b>${st.counts.helps}</b><span>用了提示</span></div></div>
-      <p class="small">請 AI 看看我的想法：題目分析 ${used(1)}、文體選擇 ${used(2)}、文章架構 ${used(3)}</p>
       ${r.review ? reviewHTML(r.review) : ''}
-      <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">← 回稿紙修改</button><button class="btn plain" data-act="download">💾 下載作文</button><button class="btn plain" data-act="home">換下一位同學</button></div>
+      <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">✏️ 回稿紙修改</button><button class="btn plain" data-act="download">💾 下載作文</button><button class="btn plain" data-act="home">👋 換下一位同學</button></div>
     </div>
     <div class="card"><div class="essay-title">${esc(r.essayTitle)}</div><div class="essay-view">${r.paper.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div></div>
   </div>`;
@@ -722,13 +764,27 @@ const ACTIONS = {
   review: () => runReview(),
   submit: () => {
     if (!confirm('確定要繳交給老師嗎？繳交後還是可以回來修改。')) return;
-    const st = App.state; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
+    const st = App.state; App.cheered = false; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
   },
   download: () => downloadEssay(),
+  starter: a => {
+    const el = document.querySelector(`[data-bind="${a.dataset.path}"]`); if (!el) return;
+    const v = a.dataset.v;
+    if (!el.value.includes(v)) el.value = el.value.trim() ? el.value.replace(/\s+$/, '') + (/[。！？]$/.test(el.value.trim()) ? '' : '，') + v : v;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+  },
+  idea: a => {
+    const box = $('#msgInput'); if (!box || box.disabled) return;
+    const v = a.dataset.v, cur = box.value.replace(/\s+$/, '');
+    box.value = cur ? cur + (/[。！？，」]$/.test(cur) ? '' : '，') + v : v;
+    box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+  },
 };
 
 function afterInput() {
   const st = App.state; if (!st) return;
+  if (st.stage <= 3) refreshTasks();
   if (st.stage <= 3) {
     // 只更新右側面板，不重畫左側（避免輸入時游標跳走）
     const was = $('#coach') && $('#coach').dataset.ready;
@@ -749,6 +805,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.bind && App.state) { setPath(App.state, el.dataset.bind, el.value); afterInput(); }
+  if (el.classList.contains('paper-text')) autoGrow(el);
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'msgInput' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(false); }
@@ -761,6 +818,7 @@ const Teacher = {
   pin: sessionStorage.getItem('wc_pin') || '', authed: false, rows: [], cfg: null, sheetUrl: '', loading: false,
 
   async show() {
+    $('#app').className = '';
     $('#app').innerHTML = `<header class="topbar"><div class="brand">✏️ 寫作引導小教練｜老師專區</div><div class="top-right"><a class="link-btn" href="#" data-act="tBack">← 回學生畫面</a></div></header><main class="teacher" id="tmain"><div class="boot">載入中…</div></main>`;
     if (API.demo || this.pin) await this.login(true);
     else this.draw();

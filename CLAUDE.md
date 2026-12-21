@@ -3,12 +3,13 @@
 國小中、高年級作文引導網頁。學生依「題目分析 → 文體選擇 → 文章架構 → 寫作室」完成作文；每個環節都分「學生自己想 → AI 評論（可略過）→ AI 分析」。前端放 GitHub Pages，後端是老師自己 Google 試算表裡的 Apps Script（存 AI 金鑰、收作品與歷程）。沒有後端網址時是離線示範模式。
 
 ## 檔案
-- `index.html`、`style.css`、`js/data.js`（課綱文體、段落架構、題庫）、`js/insight.js`（老師專區「寫作歷程分析」、示範班級資料；在 app.js 之前載入）、`js/docx.js`（純前端 .docx 產生器：全班作文彙整、單一學生；在 app.js 之前載入）、`js/app.js`（學生端、老師專區、離線示範引擎、有效操作時間記錄）
+- `index.html`、`style.css`、`js/data.js`（課綱文體、段落架構、題庫）、`js/kid.js`（國小版視覺元件：小教練鉛筆角色 SVG、各站圖示顏色、句型提示 STARTERS、擴寫靈感 IDEAS、故事山／漢堡段落圖、彩帶；在 app.js 之前載入）、`js/insight.js`（老師專區「寫作歷程分析」、示範班級資料；在 app.js 之前載入）、`js/docx.js`（純前端 .docx 產生器：全班作文彙整、單一學生；在 app.js 之前載入）、`js/app.js`（學生端、老師專區、離線示範引擎、有效操作時間記錄）
 - `tests/ai_eval.mjs`：真 AI 實測腳本（需老師部署後端；每次呼叫都會產生 AI 費用，目前暫停使用）
 - `backend/Code.gs`（Apps Script 後端：選單、doPost、AI 呼叫、提示詞）、`backend/部署說明.md`
 - `serve.js`：本機預覽（port 5178，根目錄 `.claude/launch.json` 的 `writing-coach`）
 
 ## 開發原則
+- 學生端畫面加 `#app.kid`（國小版樣式都寫在 style.css 最後一段 `.kid` 底下）；老師專區不加，維持原樣。句型提示不算學生自己的字（`ownChars`）。
 - **提示詞只放後端**（`Code.gs` 的 `TASKS`），前端只送 `{task, data}`；新增 AI 環節時，前端 `Offline.ai` 也要補一份規則版，示範模式才不會壞。
 - **AI 不代寫**：提示詞禁止產生可照抄的句子；前端 `CHEAT_WORDS` 攔截代寫要求並計數。
 - **學生只用座號**，不收姓名。測試資料不可含真實學生或老師姓名。

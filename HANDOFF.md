@@ -6,6 +6,7 @@
 - 時間：2026-12-21
 - 機器：桌機（Desktop\claude code\writing-coach）
 - 版本：v1.00（首版）
+- 線上版：https://calvincat-ship-it.github.io/writing-coach/ （GitHub Pages，main 分支根目錄；repo calvincat-ship-it/writing-coach，公開）
 
 ## 緣起
 - 用於碩士課程「資訊科技於學校管理之研究」期末報告（2026-12-22）。參考一位同學給高職生用的《技職寫作小幫手》（Google Sites 嵌入單一 HTML、無後端、假資料儀表板），改成國小中高年級版。
@@ -17,6 +18,7 @@
 - 老師專區（`#teacher`）：連線後端、教師密碼、班級與題目設定、全班概況與進度表、單一學生詳細紀錄。
 - 後端 `Code.gs`：以 node 模擬 Google 服務跑過 21 項檢查（設定、密碼鎖、存檔更新、AI 請求格式、拒答、Gemini 備援、限流）全過。
 - **尚未用真的金鑰實測 AI**（需老師部署 Apps Script 並貼金鑰後才能測）。
+- 2026-12-21 已推上 GitHub 並開 Pages，線上版首頁確認可開（示範模式）。報告簡報首頁與結語的 QR code 指向線上版。
 
 ## 下一步
 - 使用者部署 Apps Script 並貼上金鑰後，實測各環節的 AI 回應品質（尤其寫作室的 ready 判斷與不代寫）。

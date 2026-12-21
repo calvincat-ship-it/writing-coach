@@ -20,6 +20,13 @@
 - **尚未用真的金鑰實測 AI**（需老師部署 Apps Script 並貼金鑰後才能測）。
 - 2026-12-21 已推上 GitHub 並開 Pages，線上版首頁確認可開（示範模式）。報告簡報首頁與結語的 QR code 指向線上版。
 
+## 換機（筆電第一次接手）
+- 筆電原本沒有這個 repo，sync-start 只會 pull 已存在的 repo，所以第一次要先 clone：
+  `cd "$env:USERPROFILE\Desktop\claude code"; git clone https://github.com/calvincat-ship-it/writing-coach.git`
+  之後就跟其他專案一樣由 sync-start／sync-end 同步。
+- 本機預覽：repo 內有 `.claude/launch.json`（`writing-coach`，port 5178），在 Claude Code 開啟 repo 資料夾即可用；需要 node。
+- 期末報告不在這個 repo，在 NAS（Synology Drive 自動同步），筆電路徑 `C:\Users\user\SynologyDrive\02_其他資料\研究所作業\資訊科技於學校管理之研究\期末報告_寫作引導小教練\`，看那裡的 HANDOFF.md。
+
 ## 下一步
 - 使用者部署 Apps Script 並貼上金鑰後，實測各環節的 AI 回應品質（尤其寫作室的 ready 判斷與不代寫）。
 - 視實測結果調整提示詞。

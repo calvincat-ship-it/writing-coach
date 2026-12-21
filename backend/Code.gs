@@ -14,6 +14,9 @@ const SHEET_LOG = '歷程';
 const WORK_HEADERS = ['更新時間', '座號', '題目編號', '題目', '年段', '文體', '進度', '題目分析請AI評論', '文體選擇請AI評論', '文章架構請AI評論',
   '寫作室對話回合', '求助次數', '代寫攔截', '字數', '作文題目', '作文內容', 'AI回饋', '狀態', '完整紀錄(JSON)'];
 const LOG_HEADERS = ['時間', '座號', '題目編號', '環節', '學生輸入', 'AI回覆', '模型', '耗時(秒)'];
+const SHEET_REVIEW = '老師審核';
+const REVIEW_HEADERS = ['時間', '座號', '題目編號', '環節', '第幾次送出', '決定', '分數', '意見'];
+const GATE_NAMES = ['', '題目分析', '文體選擇', '文章架構', '作文'];
 
 const CLAUDE_DEFAULT_MODEL = 'claude-opus-5-5';
 const GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
@@ -91,6 +94,9 @@ function doPost(e) {
       case 'wall': return json_({ ok: true, pub: getWall_().pub, items: wallItems_() });
       case 't_wall': checkPin_(req.pin); return json_({ ok: true, pub: setWall_(req.key, !!req.on).pub });
       case 'sticker': return json_({ ok: true, stickers: addSticker_(req.key, req.kind) });
+      case 'status': return json_({ ok: true, reviews: allReviews_()[clip_(req.seat, 4) + '|' + clip_(req.aid, 20)] || {} });
+      case 't_reviews': checkPin_(req.pin); return json_({ ok: true, reviews: allReviews_() });
+      case 't_review': checkPin_(req.pin); return json_({ ok: true, list: addReview_(req) });
       default: return json_({ ok: false, error: '未知的動作' });
     }
   } catch (err) {
@@ -105,7 +111,7 @@ function json_(obj) {
 /* ===================== 班級設定 ===================== */
 function getConfig_() {
   const raw = PropertiesService.getScriptProperties().getProperty('CONFIG');
-  const def = { className: '', band: 'mid', seats: 30, assignments: [] };
+  const def = { className: '', band: 'mid', seats: 30, assignments: [], gate: true, aiCoach: true };
   if (!raw) return def;
   try { return Object.assign(def, JSON.parse(raw)); } catch (e) { return def; }
 }
@@ -116,6 +122,7 @@ function setConfig_(c) {
     className: clip_(c.className, 30),
     band: c.band === 'high' ? 'high' : 'mid',
     seats: Math.max(1, Math.min(40, parseInt(c.seats, 10) || 30)),
+    gate: c.gate !== false, aiCoach: c.aiCoach !== false,
     assignments: (c.assignments || []).slice(0, 10).map(a => ({
       id: clip_(a.id, 20), title: clip_(a.title, 40), desc: clip_(a.desc, 200), bank: clip_(a.bank || '', 10),
     })).filter(a => a.id && a.title),
@@ -136,7 +143,7 @@ function checkPin_(pin) {
 /* ===================== 存檔 ===================== */
 function ensureSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  [[SHEET_WORKS, WORK_HEADERS], [SHEET_LOG, LOG_HEADERS]].forEach(([name, headers]) => {
+  [[SHEET_WORKS, WORK_HEADERS], [SHEET_LOG, LOG_HEADERS], [SHEET_REVIEW, REVIEW_HEADERS]].forEach(([name, headers]) => {
     let sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
     if (sh.getLastRow() === 0) { sh.appendRow(headers); sh.setFrozenRows(1); sh.getRange(1, 1, 1, headers.length).setFontWeight('bold'); }
@@ -188,6 +195,34 @@ function appendLog_(seat, aid, task, input, output, model, secs) {
         .appendRow([new Date(), seat, aid, TASK_NAMES[task] || task, clip_(input, 3000), clip_(output, 3000), model, secs]);
     } finally { lock.releaseLock(); }
   } catch (e) { /* 紀錄失敗不影響學生寫作 */ }
+}
+
+/* ===================== 老師審核 ===================== */
+// 每一次審核一列：老師專區送來的分數與意見；學生端用 status 讀回自己的審核。
+function allReviews_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_REVIEW);
+  if (!sh || sh.getLastRow() < 2) return {};
+  const out = {};
+  sh.getRange(2, 1, sh.getLastRow() - 1, REVIEW_HEADERS.length).getValues().forEach(v => {
+    const key = String(v[1]) + '|' + String(v[2]), n = parseInt(v[3], 10);
+    if (!(n >= 1 && n <= 4)) return;
+    const o = out[key] = out[key] || {};
+    (o[n] = o[n] || []).push({ time: v[0] instanceof Date ? Utilities.formatDate(v[0], 'Asia/Taipei', 'MM/dd HH:mm') : String(v[0]),
+      round: num_(v[4]), decision: v[5] === '同意' ? 'ok' : 'redo', score: num_(v[6]), comment: String(v[7] || '') });
+  });
+  return out;
+}
+function addReview_(req) {
+  const seat = clip_(req.seat, 4), aid = clip_(req.aid, 20), n = parseInt(req.stage, 10);
+  if (!seat || !aid || !(n >= 1 && n <= 4)) throw new Error('缺少座號、題目或環節');
+  const score = Math.max(0, Math.min(5, parseInt(req.score, 10) || 0));
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    ensureSheets_();
+    SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_REVIEW)
+      .appendRow([new Date(), seat, aid, n + ' ' + GATE_NAMES[n], num_(req.round), req.decision === 'ok' ? '同意' : '請再修改', score, clip_(req.comment, 500)]);
+  } finally { lock.releaseLock(); }
+  return (allReviews_()[seat + '|' + aid] || {})[n] || [];
 }
 
 /* ===================== 班級作品牆 ===================== */

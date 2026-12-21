@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.40';
+const APP_VERSION = 'v1.50';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -53,7 +53,15 @@ const API = {
    ====================================================================== */
 const Offline = {
   async handle(action, p) {
-    if (action === 'config') return { ok: true, config: LS.get('wc_demo_config', { className: '示範班級', band: 'mid', seats: 28, assignments: [] }), aiReady: true };
+    if (action === 'config') return { ok: true, config: Object.assign({ className: '示範班級', band: 'mid', seats: 28, assignments: [], gate: true, aiCoach: true }, LS.get('wc_demo_config', {})), aiReady: true };
+    if (action === 'status') return { ok: true, reviews: LS.get('wc_demo_reviews', {})[p.seat + '|' + p.aid] || {} };
+    if (action === 't_reviews') return { ok: true, reviews: LS.get('wc_demo_reviews', {}) };
+    if (action === 't_review') {
+      const all = LS.get('wc_demo_reviews', {}), key = p.seat + '|' + p.aid, n = +p.stage;
+      const l = ((all[key] = all[key] || {})[n] = all[key][n] || []);
+      l.push({ time: fmtTime(new Date()), round: +p.round || 0, decision: p.decision === 'ok' ? 'ok' : 'redo', score: Math.max(0, Math.min(5, +p.score || 0)), comment: String(p.comment || '').slice(0, 500) });
+      LS.set('wc_demo_reviews', all); return { ok: true, list: l };
+    }
     if (action === 'save') { const m = LS.get('wc_demo_works', {}); m[p.summary.seat + '|' + p.summary.aid] = Object.assign({ updated: fmtTime(new Date()), state: JSON.stringify(p.state) }, p.summary); LS.set('wc_demo_works', m); return { ok: true }; }
     if (action === 't_login') return { ok: true, sheetUrl: '' };
     if (action === 't_list') return { ok: true, rows: Object.values(LS.get('wc_demo_works', {})) };
@@ -268,6 +276,7 @@ function render() {
   $('#app').className = 'kid';
   $('#app').innerHTML = topbar() + (st ? stepper() : '') + `<main>${body}</main>`;
   if (st && st.stage === 4) afterRoomRender();
+  schedulePoll();
 }
 
 /* ---------- 開始頁 ---------- */
@@ -369,29 +378,51 @@ function leftS3() {
 
 function coachPanel(n) {
   const st = App.state, s = st['s' + n], ready = stageReady(n);
-  const busyC = App.busy === `s${n}_comment`, busyA = App.busy === `s${n}_analysis`;
+  const busy = App.busy === `s${n}_comment` || App.busy === `s${n}_analysis`;
   const sub = (icon, label, state) => `<span class="${state}">${state === 'ok' ? '✅' : icon} ${label}</span>`;
+  const head = (title, line) => `<div class="coach-head">${mascot('', busy ? 'wow' : 'smile')}<div><b>${title}</b><span class="small muted">${line}</span></div></div>`;
+  if (gateOn()) {
+    const g = gateState(st, n);
+    let html = head('小教練和老師', '老師看過、同意了，就能到下一站！')
+      + `<div class="substeps">${sub('✏️', '我自己想', ready ? 'ok' : 'on')}<i>›</i>${sub('📮', '送給老師看', g === 'none' ? (ready ? 'on' : '') : 'ok')}<i>›</i>${sub('👩‍🏫', '老師同意', g === 'ok' ? 'ok' : g === 'pending' || g === 'redo' ? 'on' : '')}</div>`
+      + teacherBox(n);
+    if (aiOn() && ready) html += `<details class="ai-opt" ${s.comment || s.analysis || busy ? 'open' : ''}><summary>🤖 也可以先請 AI 小教練看看（不一定要用）</summary>${aiFlow(n)}</details>`;
+    if (g === 'ok') html += nextBar(n, ready, '老師同意了！想改還是可以改左邊。');
+    return html;
+  }
+  if (!aiOn()) return head('小教練', '先自己想，想好就往下一站。') + (ready ? nextBar(n, ready, '任務完成！') : `<div class="wait-box">✏️ 先完成左邊的任務，<br>就可以到下一站！</div>`);
   const subs = `<div class="substeps">${sub('✏️', '我自己想', ready ? 'ok' : 'on')}<i>›</i>${sub('🙋', '小教練看看（可略過）', s.comment ? 'ok' : s.skipped ? 'skip' : ready ? 'on' : '')}<i>›</i>${sub('💡', '小教練的分析', s.analysis ? 'ok' : (s.comment || s.skipped) ? 'on' : '')}</div>`;
-  let html = `<div class="coach-head">${mascot('', busyC || busyA ? 'wow' : 'smile')}<div><b>小教練</b><span class="small muted">我會幫你看看，但作文要你自己寫喔！</span></div></div>${subs}`;
+  let html = head('小教練', '我會幫你看看，但作文要你自己寫喔！') + subs;
   if (!ready && !s.analysis) return html + `<div class="wait-box">✏️ 先完成左邊的任務，<br>我就來幫你看看！</div>`;
+  html += aiFlow(n);
+  if (s.analysis) html += nextBar(n, ready, '和你的想法比一比，想改就直接改左邊。');
+  return html;
+}
+
+/* AI 小教練：評論（可略過）→ 分析 */
+function aiFlow(n) {
+  const s = App.state['s' + n], ready = stageReady(n);
+  const busyC = App.busy === `s${n}_comment`, busyA = App.busy === `s${n}_analysis`;
+  let html = '';
   if (s.comment) html += commentCard(s.comment, n);
   if (busyC) html += `<div class="ai-card comment"><span class="spinner"></span>小教練正在看你的想法…</div>`;
   if (!s.comment && !s.skipped && !s.analysis && !busyC) {
-    html += `<div class="choice-box"><p class="say">🎉 任務完成！要不要讓我看看你的想法？</p>
-      <button class="btn orange big" data-act="comment" data-n="${n}">🙋 請小教練看看我的想法</button>
+    html += `<div class="choice-box"><p class="say">要不要讓小教練看看你的想法？</p>
+      <button class="btn orange ${gateOn() ? '' : 'big'}" data-act="comment" data-n="${n}">🙋 請小教練看看我的想法</button>
       <button class="btn plain" data-act="skip" data-n="${n}">不用了，直接看小教練的分析 ⏭</button></div>`;
   } else if (s.comment && !s.analysis && !busyA) {
     html += `<div class="choice-box"><p class="say">可以照建議改一改左邊的答案，再往下走。</p>
-      <button class="btn orange big" data-act="analysis" data-n="${n}">💡 看小教練的分析</button>
+      <button class="btn orange ${gateOn() ? '' : 'big'}" data-act="analysis" data-n="${n}">💡 看小教練的分析</button>
       ${s.comments < 3 ? `<button class="btn plain" data-act="comment" data-n="${n}" ${ready ? '' : 'disabled'}>🔁 我改好了，再看一次</button>` : ''}</div>`;
   }
   if (busyA) html += `<div class="ai-card analysis"><span class="spinner"></span>小教練正在分析…</div>`;
-  if (s.analysis) {
-    html += analysisCard(n, s.analysis);
-    html += `<div class="next-bar"><span class="note">和你的想法比一比，想改就直接改左邊。</span>
-      <button class="btn big next" data-act="next" style="--c:${STAGE_META[n + 1].color}" ${ready ? '' : 'disabled'}>下一站 ${STAGE_META[n + 1].icon} ${STAGE_NAMES[n + 1]} ➜</button></div>`;
-  }
+  if (s.analysis) html += analysisCard(n, s.analysis);
   return html;
+}
+
+function nextBar(n, ready, note) {
+  return `<div class="next-bar"><span class="note">${note}</span>
+    <button class="btn big next" data-act="next" style="--c:${STAGE_META[n + 1].color}" ${ready ? '' : 'disabled'}>下一站 ${STAGE_META[n + 1].icon} ${STAGE_NAMES[n + 1]} ➜</button></div>`;
 }
 
 function commentCard(c, n) {
@@ -503,6 +534,7 @@ function viewRoom() {
       </div>
       <div class="pane paper-pane">
         <div class="pane-head"><h2>📝 我的稿紙</h2>${wordMeter(words, goal)}</div>
+        ${gateOn() && gateState(st, 4) !== 'none' ? `<div class="room-gate">${teacherBox(4)}</div>` : ''}
         <div class="paper-body">
           <input type="text" class="essay-title" data-bind="room.essayTitle" value="${esc(r.essayTitle)}" aria-label="作文題目">
           ${P.map((p, i) => `<div class="para-box" style="--pc:${col[i]}"><label><span class="pn">${i + 1}</span>${esc(p.role)}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
@@ -512,7 +544,7 @@ function viewRoom() {
         ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
         <div class="paper-foot">
           <button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>
-          <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>📤 交給老師</button>
+          <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>${gateOn() ? '📮 交給老師看' : '📤 交給老師'}</button>
           <button class="btn plain" data-act="download" ${words ? '' : 'disabled'}>💾 下載</button>
         </div>
       </div>
@@ -701,18 +733,28 @@ function viewDone() {
     .concat([{ icon: '🔍', t: '自己檢查修改', on: !!st.revise && (st.revise.checks.length >= reviseSelf(st).length || reviseChanged(st).length > 0) },
       { icon: '🌟', t: `達到 ${goal} 字`, on: words >= goal }, { icon: '💪', t: '沒有要求代寫', on: !st.counts.cheats }]);
   const stars = badges.filter(b => b.on).length;
+  const essayCard = `<div class="card"><div class="essay-title">${esc(r.essayTitle)}</div><div class="essay-view">${r.paper.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div></div>`;
+  const g4 = gateOn() ? gateState(st, 4) : 'ok', lr4 = lastReview(st, 4);
+  if (g4 !== 'ok') {   // 老師審核：等老師看，或老師請你再改
+    return `<div class="done-grid"><div class="card done-card">
+      ${g4 === 'redo' ? `<div class="trophy">📝</div><h1>老師請你再改一改</h1>${teacherCard(lr4, 'redo')}
+          <div class="btn-row"><button class="btn orange big" data-act="goto" data-n="4">✏️ 回稿紙修改</button></div>`
+        : `<div class="trophy">📮</div><h1>作文已經交給老師了！</h1><p class="muted">老師看完會給你星星和意見。${API.demo ? '（示範模式：到老師專區就能審核）' : ''}</p>
+          <div class="btn-row"><button class="btn orange" data-act="gateCheck">🔄 看看老師看完了沒</button></div>`}
+      <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">✏️ 回稿紙看看</button><button class="btn plain" data-act="download">💾 下載作文</button><a class="btn plain" href="#wall">📚 去作品牆看看</a><button class="btn plain" data-act="home">👋 換下一位同學</button></div>
+    </div>${essayCard}</div>`;
+  }
   if (!App.cheered) { App.cheered = true; setTimeout(confetti, 200); }
   return `<div class="done-grid">
     <div class="card done-card"><div class="trophy">🏆</div><h1>太棒了！你完成了一篇作文！</h1>
-      <p class="muted">${API.demo ? '（示範模式：作品存在這台電腦的老師專區）' : '老師可以看到你的作文和寫作過程。'}</p>
+      ${gateOn() && lr4 ? `<div class="t-box ok"><div class="t-head"><span class="t-ava">👩‍🏫</span><b>老師給你的話</b></div>${teacherCard(lr4, 'ok')}</div>` : `<p class="muted">${API.demo ? '（示範模式：作品存在這台電腦的老師專區）' : '老師可以看到你的作文和寫作過程。'}</p>`}
       <div class="star-line" aria-label="得到 ${stars} 顆星">${badges.map(b => `<span class="${b.on ? 'on' : ''}">⭐</span>`).join('')}</div>
       <div class="badges">${badges.map(b => `<div class="badge2 ${b.on ? 'on' : ''}"><span>${b.icon}</span>${esc(b.t)}</div>`).join('')}</div>
       <div class="stat-row"><div class="stat"><b>${words}</b><span>字數</span></div><div class="stat"><b>${paras().length}</b><span>段落</span></div>
         <div class="stat"><b>${st.counts.turns}</b><span>回答小教練</span></div><div class="stat"><b>${st.counts.helps}</b><span>用了提示</span></div></div>
       ${r.review ? reviewHTML(r.review) : ''}
       <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">✏️ 回稿紙修改</button><button class="btn plain" data-act="download">💾 下載作文</button><a class="btn plain" href="#wall">📚 去作品牆看看</a><button class="btn plain" data-act="home">👋 換下一位同學</button></div>
-    </div>
-    <div class="card"><div class="essay-title">${esc(r.essayTitle)}</div><div class="essay-view">${r.paper.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div></div>
+    </div>${essayCard}
   </div>`;
 }
 
@@ -737,6 +779,7 @@ const ACTIONS = {
     App.pane = 'chat'; App.editingCompose = false;
     if (App.state.stage === 4) App.state.room.started = App.state.room.chats.some(c => c.length) || App.state.room.started;
     sync(true); render(); window.scrollTo(0, 0);
+    syncReviews().then(ch => { if (ch) onReviewChange(); });
   },
   home: () => { saveLocal(); App.state = null; LS.del('wc_current'); App.pick.aid = ''; render(); },
   goto: a => { const n = +a.dataset.n; if (n === 4 && App.state.stage === 5) { App.state.stage = 4; render(); return; } enterStage(n); },
@@ -753,7 +796,13 @@ const ACTIONS = {
   comment: a => runStageAI(+a.dataset.n, 'comment'),
   analysis: a => runStageAI(+a.dataset.n, 'analysis'),
   skip: a => { App.state['s' + a.dataset.n].skipped = true; runStageAI(+a.dataset.n, 'analysis'); },
-  next: () => enterStage(App.state.stage + 1),
+  next: () => { const st = App.state; if (gateOn() && st.stage <= 3 && gateState(st, st.stage) !== 'ok') return toast('要等老師同意，才能到下一站喔'); enterStage(st.stage + 1); },
+  gateSend: a => {
+    const st = App.state, n = +a.dataset.n; if (n <= 3 && !stageReady(n)) return;
+    st.req = st.req || {}; st.req[n] = { round: reqRound(st, n) + 1, at: Date.now() };
+    sync(true); if (n <= 3) refreshCoach(n); else render(); schedulePoll(); toast('📮 已經送給老師了！');
+  },
+  gateCheck: async () => { if (await syncReviews()) onReviewChange(); else toast('老師還在看，等一下再來看看'); schedulePoll(); },
   send: () => sendMsg(false),
   hint: () => sendMsg(true),
   compose: () => { App.editingCompose = true; refreshChat(); const t = $('#composeText'); if (t) t.focus(); },
@@ -770,8 +819,9 @@ const ACTIONS = {
   },
   review: () => runReview(),
   submit: () => {
-    if (!confirm('確定要繳交給老師嗎？繳交後還是可以回來修改。')) return;
-    const st = App.state; App.cheered = false; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
+    if (!confirm(gateOn() ? '確定要把作文交給老師看嗎？老師看完會給你星星和意見。' : '確定要繳交給老師嗎？繳交後還是可以回來修改。')) return;
+    const st = App.state; App.cheered = false; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5;
+    if (gateOn()) { st.req = st.req || {}; st.req[4] = { round: reqRound(st, 4) + 1, at: Date.now() }; } st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
   },
   download: () => downloadEssay(),
   rvCheck: a => {
@@ -866,6 +916,7 @@ const Teacher = {
     try { const r = await API.call('t_list', { pin: this.pin }); this.rows = r.rows || []; }
     catch (e) { if (!quiet) toast('⚠ ' + e.message, 4000); }
     try { const w = await API.call('wall'); this.wall = w.pub || []; } catch (e) { this.wall = this.wall || []; }
+    try { const rv = await API.call('t_reviews', { pin: this.pin }); this.reviews = rv.reviews || {}; } catch (e) { this.reviews = this.reviews || {}; }
   },
 
   draw() {
@@ -883,7 +934,7 @@ const Teacher = {
         <div class="copy-box"><input type="password" id="pinInput" placeholder="教師密碼"><button class="btn" data-act="tLogin">進入</button></div></div>`;
       m.innerHTML = html; return;
     }
-    html += `<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${Insight.card(this)}${this.tableCard()}`;
+    html += `${Review.queueCard(this)}<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${Insight.card(this)}${this.tableCard()}`;
     m.innerHTML = html;
   },
 
@@ -892,6 +943,8 @@ const Teacher = {
     const bank = TOPICS.filter(t => t.band === c.band && !c.assignments.some(a => a.id === t.id));
     return `<div class="card"><h2>班級與題目設定</h2>
       <div class="form-row"><span>班級名稱</span><input type="text" id="cfName" value="${esc(c.className)}" placeholder="例如：四年忠班"></div>
+      <div class="form-row"><span>老師審核</span><label class="tog"><input type="checkbox" id="cfGate" ${gateOn(c) ? 'checked' : ''}> 學生每一站都要老師同意，才能到下一站</label></div>
+      <div class="form-row"><span>AI 小教練</span><label class="tog"><input type="checkbox" id="cfAi" ${c.aiCoach !== false ? 'checked' : ''}> 學生可以請 AI 小教練評論與分析<small>（連線模式還沒設定 AI 金鑰時會自動隱藏）</small></label></div>
       <div class="form-row"><span>年段</span><select id="cfBand"><option value="mid" ${c.band === 'mid' ? 'selected' : ''}>中年級（三、四年級）</option><option value="high" ${c.band === 'high' ? 'selected' : ''}>高年級（五、六年級）</option></select></div>
       <div class="form-row"><span>座號人數</span><input type="number" id="cfSeats" min="1" max="40" value="${c.seats}"></div>
       <h3>指派的題目</h3>
@@ -921,11 +974,11 @@ const Teacher = {
     const R = this.rows.slice().sort((a, b) => (+a.seat) - (+b.seat) || String(a.aid).localeCompare(String(b.aid)));
     const yn = v => (v === true || v === '是') ? '<td class="ok">✓</td>' : '<td class="no">略過</td>';
     return `<div class="card"><h2>全班寫作進度</h2><div class="tbl-wrap"><table>
-      <thead><tr><th>座號</th><th>題目</th><th>文體</th><th>進度</th><th>題目分析<br>請AI評論</th><th>文體選擇<br>請AI評論</th><th>文章架構<br>請AI評論</th><th>回答次數</th><th>提示</th><th>攔截</th><th>字數</th><th>狀態</th><th>作品牆</th><th>更新</th><th></th></tr></thead>
-      <tbody>${R.length ? R.map((r, i) => `<tr><td>${esc(r.seat)}</td><td>${esc(r.title)}</td><td>${esc(r.genre)}</td><td>${esc(r.progress)}</td>${yn(r.c1)}${yn(r.c2)}${yn(r.c3)}
+      <thead><tr><th>座號</th><th>題目</th><th>文體</th><th>進度</th><th>題目分析<br>請AI評論</th><th>文體選擇<br>請AI評論</th><th>文章架構<br>請AI評論</th><th>老師審核<br><small>①②③④</small></th><th>回答次數</th><th>提示</th><th>攔截</th><th>字數</th><th>狀態</th><th>作品牆</th><th>更新</th><th></th></tr></thead>
+      <tbody>${R.length ? R.map((r, i) => `<tr><td>${esc(r.seat)}</td><td>${esc(r.title)}</td><td>${esc(r.genre)}</td><td>${esc(r.progress)}</td>${yn(r.c1)}${yn(r.c2)}${yn(r.c3)}<td>${Review.cell(this, r)}</td>
         <td>${esc(r.turns)}</td><td>${esc(r.helps)}</td><td>${esc(r.cheats)}</td><td>${esc(r.words)}</td><td><span class="st-pill ${r.status === '已繳交' ? 'done' : ''}">${esc(r.status)}</span></td><td>${this.wallBtn(r)}</td><td class="small">${esc(r.updated)}</td>
         <td><button class="btn ghost sm" data-act="tView" data-k="${esc(r.seat + '|' + r.aid)}">查看</button></td></tr>`).join('')
-        : '<tr><td colspan="15" class="muted">還沒有學生開始寫。</td></tr>'}</tbody></table></div></div>`;
+        : '<tr><td colspan="16" class="muted">還沒有學生開始寫。</td></tr>'}</tbody></table></div></div>`;
   },
 
   wallBtn(r) {
@@ -941,7 +994,7 @@ const Teacher = {
     const hasEssay = String(row.essay || '').trim().length > 0;
     let html = `<div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${esc(row.title)}</h2>
       <div class="btn-row" style="margin:0">${this.wallBtn(row)}${hasEssay ? `<button class="btn ghost sm" data-act="tWordOne" data-k="${esc(row.seat + '|' + row.aid)}">📄 下載 Word</button>` : ''}<button class="btn plain sm" data-act="tClose">關閉</button></div></div>`;
-    html += Insight.detailHTML(row) + reviseDetailHTML(st);
+    html += Review.detailHTML(this, row) + Insight.detailHTML(row) + reviseDetailHTML(st);
     if (st && st.demo) html += `<p class="demo-note">示範資料：虛構同學，只有座號；寫作室對話只記錄次數，${hasEssay ? '作文是示範內容。' : '還沒有繳交作文。'}</p>`;
     if (st && !st.demo) {
       html += sec('① 題目分析', `關鍵詞：${esc(st.s1.keywords)}<br>要寫什麼：${esc(st.s1.meaning)}<br>重點：${esc(st.s1.focus)}`, st.s1, 1);
@@ -985,6 +1038,10 @@ const Teacher = {
     tView: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) Teacher.detail(r); },
     tClose: () => { $('#modal').hidden = true; },
     tCsv: () => Insight.csv(Teacher),
+    tReview: a => Review.open(Teacher, a.dataset.k, +a.dataset.n),
+    tStar: a => { if (!Review.cur) return; Review.cur.score = +a.dataset.v; $('#starPick').innerHTML = Review.starPick(); },
+    tChip: a => { const t = $('#rvComment'); if (!t) return; const v = a.dataset.v; if (!t.value.includes(v)) t.value = t.value.trim() ? t.value.trim() + (/[。！？]$/.test(t.value.trim()) ? '' : '。') + v : v; t.focus(); },
+    tDecide: a => Review.decide(Teacher, a.dataset.v),
     tWall: async a => {
       const key = a.dataset.k, on = !(Teacher.wall || []).includes(key);
       try {
@@ -1007,7 +1064,8 @@ const Teacher = {
     const c = this.cfg || { assignments: [] };
     const band = $('#cfBand') ? $('#cfBand').value : c.band;
     if (band !== c.band) c.assignments = c.assignments.filter(a => !a.bank || TOPICS.find(t => t.id === a.bank).band === band);
-    this.cfg = { className: $('#cfName') ? $('#cfName').value.trim() : c.className, band, seats: $('#cfSeats') ? +$('#cfSeats').value || 30 : c.seats, assignments: c.assignments || [] };
+    this.cfg = { className: $('#cfName') ? $('#cfName').value.trim() : c.className, band, seats: $('#cfSeats') ? +$('#cfSeats').value || 30 : c.seats, assignments: c.assignments || [],
+      gate: $('#cfGate') ? $('#cfGate').checked : gateOn(c), aiCoach: $('#cfAi') ? $('#cfAi').checked : c.aiCoach !== false };
   },
 };
 
@@ -1021,7 +1079,7 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') e.targ
    啟動
    ====================================================================== */
 async function loadConfig() {
-  try { const r = await API.call('config'); App.cfg = r.config; return true; }
+  try { const r = await API.call('config'); App.cfg = r.config; App.aiReady = r.aiReady !== false; return true; }
   catch (e) {
     $('#app').innerHTML = `${topbar()}<main><div class="card"><h2>連不上老師的後端</h2><p>${esc(e.message)}</p>
       <div class="btn-row"><button class="btn" onclick="location.reload()">再試一次</button><a class="btn plain" href="?demo=1">先用示範模式</a></div></div></main>`;
@@ -1041,6 +1099,7 @@ async function route() {
   if (!App.state && App.cfg.band) App.pick.band = App.cfg.band;
   if (App.state && App.state.stage === 4) App.state.room.started = App.state.room.chats.some(c => c.length);
   render();
+  if (App.state) syncReviews().then(ch => { if (ch) onReviewChange(); });
 }
 
 API.init();

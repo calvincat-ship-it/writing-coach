@@ -294,6 +294,9 @@ const Insight = {
     const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
     const works = LS.get('wc_demo_works', {});
     Object.keys(works).forEach(k => { if (k.endsWith('|m1')) delete works[k]; });
+    const reviews = LS.get('wc_demo_reviews', {}); Object.keys(reviews).forEach(k => { if (k.endsWith('|m1')) delete reviews[k]; });
+    const POS = { 1: ['關鍵詞找得很準', '題目的意思說得很清楚', '想表達的重點很明確'], 2: ['文體選得很合適', '理由說得很清楚'], 3: ['段落安排很清楚', '每一段的重點都扣緊題目'], 4: ['內容很具體，讀起來很生動', '段落分明，條理清楚', '結尾寫出了自己的感受，很棒'] };
+    const ago = m => fmtTime(new Date(now - m * 60000));
     this.DEMO.forEach((d, idx) => {
       const [seat, stage, genre, t1, t2, t3, t4, helps, cheats, words] = d;
       const sub = genre === 'diary' ? 'diary' : '', g = genre === 'diary' ? 'practical' : genre;
@@ -301,9 +304,16 @@ const Insight = {
       st.demo = true; st.stage = Math.min(stage, 5); st.maxStage = st.stage; st.submitted = stage === 5;
       st.time = { 1: t1 * 60000, 2: (t2 || 0) * 60000, 3: (t3 || 0) * 60000, 4: (t4 || 0) * 60000 };
       if (g) { st.s2.genre = g; st.s2.sub = sub; }
+      // 前三站的示範內容（虛構）
+      const pick = a => a[Math.floor(rnd() * a.length)];
+      st.s1.keywords = pick(['難忘、一天', '難忘', '最難忘、一天']);
+      st.s1.meaning = pick(['題目要我寫一件讓我忘不了的事', '寫一天裡發生的事，還要寫出為什麼難忘', '題目要我寫一件難忘的事和原因']);
+      st.s1.focus = pick(['我想讓讀者知道不放棄就會成功', '這件事讓我學到要勇敢', '我最想說的是家人的陪伴很重要', '我想讓讀者知道那天我有多開心']);
+      if (g) st.s2.reason = { narrative: pick(['因為題目要我寫一天發生的事情和經過', '因為要把事情的經過寫清楚']), lyric: pick(['因為我想寫出那天的心情', '我最想表達的是感動的心情']), practical: '因為寫的是一天裡的事，可以用日記寫' }[g];
       const c = [rnd() < 0.7, rnd() < 0.5, rnd() < 0.6];
       ['s1', 's2', 's3'].forEach((k, i) => { if (stage > i + 1 && c[i]) st[k].comments = 1; else if (stage > i + 1) st[k].skipped = true; });
-      if (stage >= 3) { st.s3.key = structureKey(g, sub); st.s3.paras = STRUCTURES[st.s3.key].map(p => ({ role: p.role, hint: p.hint, plan: '（示範資料）' })); }
+      const PLANS = { narrative: ['那天的時間、地點和家人', '事情怎麼開始，遇到什麼困難', '最緊張、最開心的那一刻', '我學到了什麼'], lyric: ['想起那天心裡暖暖的', '那天發生的第一件事', '印象最深的畫面', '我想對家人說的話'], diary: ['日期、天氣，去了哪裡', '印象最深的事', '今天的心情'] };
+      if (stage >= 3) { st.s3.key = structureKey(g, sub); st.s3.paras = STRUCTURES[st.s3.key].map((p, i) => ({ role: p.role, hint: p.hint, plan: (PLANS[st.s3.key] || [])[i] || '（示範內容）' })); }
       let turns = 0;
       if (stage >= 4) {
         const P = st.s3.paras.length, upto = stage === 5 ? P - 1 : Math.min(P - 1, Math.floor(words / 80));
@@ -336,9 +346,27 @@ const Insight = {
       const row = { seat: String(seat), aid: 'm1', title: t.title, band, genre: g ? genreLabel(g, sub, band) : '', progress: stage === 5 ? '已繳交' : STAGE_NAMES[stage],
         c1: !!st.s1.comments, c2: !!st.s2.comments, c3: !!st.s3.comments, turns, helps, cheats, words: w, essayTitle: t.title, essay: paperText(st), review: reviewText(st.room.review),
         status: stage === 5 ? '已繳交' : '寫作中', updated: fmtTime(new Date(now - (this.DEMO.length - idx) * 97000)), state: JSON.stringify(st) };
+      // 老師審核：已經走過的站都通過了（少數第一次被退回）；目前這一站有的在等老師、有的被請再修改
+      st.req = {}; const rv = {}, passed = stage === 5 ? 3 : stage - 1;
+      for (let n = 1; n <= passed; n++) {
+        const twice = rnd() < 0.18, at = 90 - n * 18 - (idx % 5);
+        st.req[n] = { round: twice ? 2 : 1, at: now - at * 60000 }; rv[n] = [];
+        if (twice) rv[n].push({ time: ago(at + 6), round: 1, decision: 'redo', score: 2 + Math.floor(rnd() * 2), comment: REVIEW_COMMENTS[n][REVIEW_COMMENTS[n].length - 2] });
+        rv[n].push({ time: ago(at - 3), round: st.req[n].round, decision: 'ok', score: 3 + Math.floor(rnd() * 3), comment: POS[n][Math.floor(rnd() * POS[n].length)] });
+      }
+      if ([8, 14, 3].includes(seat)) st.req[stage] = { round: 1, at: now - (3 + seat % 7) * 60000 };
+      if (seat === 17) { st.req[3] = { round: 1, at: now - 25 * 60000 }; rv[3] = [{ time: ago(20), round: 1, decision: 'redo', score: 3, comment: '中間的段落可以再多想一些內容，第 3 段可以寫最精彩的那一刻。' }]; }
+      if (stage === 5) {
+        st.req[4] = { round: 1, at: now - (8 + idx % 6) * 60000 };
+        if (seat === 15) rv[4] = [{ time: ago(4), round: 1, decision: 'redo', score: 3, comment: '日記寫得很清楚！第 3 段最後少了句號，改好再交給老師。' }];
+        else if (seat !== 24 && seat !== 28) rv[4] = [{ time: ago(3 + idx % 4), round: 1, decision: 'ok', score: 3 + Math.floor(rnd() * 3), comment: POS[4][Math.floor(rnd() * POS[4].length)] }];
+      }
+      if (Object.keys(rv).length) reviews[seat + '|m1'] = rv;
+      row.state = JSON.stringify(st);
       works[row.seat + '|m1'] = row;
     });
     LS.set('wc_demo_works', works);
+    LS.set('wc_demo_reviews', reviews);
     // 作品牆：先放上四篇，並有一些貼紙
     LS.set('wc_demo_wall', { pub: ['1|m1', '7|m1', '9|m1', '22|m1'], st: { '1|m1': { like: 6, heart: 3, star: 4, wow: 1 }, '7|m1': { like: 4, heart: 7, star: 2 }, '9|m1': { like: 5, star: 6, wow: 2 }, '22|m1': { like: 3, heart: 2, wow: 4 } } });
     const cfg = LS.get('wc_demo_config', { className: '示範班級', band: 'mid', seats: 28, assignments: [] });
@@ -349,7 +377,9 @@ const Insight = {
 
   demoClear() {
     const works = LS.get('wc_demo_works', {});
-    Object.keys(works).forEach(k => { try { if (JSON.parse(works[k].state || '{}').demo) delete works[k]; } catch (e) { /* 留著 */ } });
+    const reviews = LS.get('wc_demo_reviews', {});
+    Object.keys(works).forEach(k => { try { if (JSON.parse(works[k].state || '{}').demo) { delete works[k]; delete reviews[k]; } } catch (e) { /* 留著 */ } });
+    LS.set('wc_demo_reviews', reviews);
     LS.set('wc_demo_works', works);
     const w = LS.get('wc_demo_wall', null);
     if (w) { w.pub = (w.pub || []).filter(k => works[k]); LS.set('wc_demo_wall', w); }

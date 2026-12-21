@@ -80,7 +80,9 @@ const WCDocx = (() => {
   const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}/${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
   const hasEssay = m => String(m.row.essay || '').trim().length > 0;
 
-  function studentPage(m, cls, first) {
+  const starTxt = n => n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '';
+  const lastOf = (rv, n) => { const l = (rv || {})[n] || []; return l[l.length - 1] || null; };
+  function studentPage(m, cls, first, rv) {
     const r = m.row, used = ['c1', 'c2', 'c3'].map(k => r[k] === true || r[k] === '是');
     const t = m.time ? `${f1(m.total)} 分（①${f1(m.time[0])}　②${f1(m.time[1])}　③${f1(m.time[2])}　④${f1(m.time[3])}）` : '—';
     let s = para([{ t: `${r.seat} 號`, color: TEAL }, { t: `　${r.title}`, color: TEAL }, { t: cls ? `　｜${cls}` : '', sz: 22, bold: false, color: SUB }], { sz: 28, bold: true, after: 120, pageBreak: !first, keepNext: true });
@@ -96,7 +98,11 @@ const WCDocx = (() => {
       String(r.review).split('\n').map(l => l.replace(/\p{Extended_Pictographic}\uFE0F?\s?/gu, '').trim()).filter(l => l && !/^提醒：$/.test(l)).forEach(l => { s += para(l, { sz: 20, color: '444444', after: 20, line: 280 }); });
     }
     s += para('老師評閱', { sz: 22, bold: true, color: TEAL, before: 240, after: 60, keepNext: true });
-    s += table([[{ t: '等第／分數', bold: true, shade: 'EEF7F6' }, ''], [{ t: '老師的話', bold: true, shade: 'EEF7F6' }, '']], { widths: [1500, 8138], height: [520, 1700] });
+    const stages = [1, 2, 3].map(n => { const r = lastOf(rv, n); return r && r.decision === 'ok' ? `${'①②③'[n - 1]} ${starTxt(r.score)}` : ''; }).filter(Boolean);
+    if (stages.length) s += para(`前三站老師評分：${stages.join('　')}`, { sz: 19, color: SUB, after: 60, keepNext: true });
+    const r4 = lastOf(rv, 4), ok4 = r4 && r4.decision === 'ok';
+    s += table([[{ t: '等第／分數', bold: true, shade: 'EEF7F6' }, { t: ok4 && r4.score ? `${starTxt(r4.score)}（${r4.score} 顆星）` : '', align: 'left' }],
+      [{ t: '老師的話', bold: true, shade: 'EEF7F6' }, { t: ok4 ? r4.comment || '' : '', align: 'left', valign: 'top', sz: 22 }]], { widths: [1500, 8138], height: [520, 1700] });
     return s;
   }
 
@@ -131,14 +137,14 @@ const WCDocx = (() => {
       const cfg = T.cfg || {}, title = M[0].title;
       const pages = M.filter(m => m.submitted && hasEssay(m));
       let inner = cover(M, { title, className: cfg.className, band: M[0].band, seats: Math.max(+cfg.seats || 0, M.length), demo: M.some(m => m.demo) });
-      pages.forEach(m => { inner += studentPage(m, cfg.className, false); });
+      pages.forEach(m => { inner += studentPage(m, cfg.className, false, (T.reviews || {})[m.seat + '|' + m.aid]); });
       download(pack(inner, `${title} 全班作文彙整`), `全班作文_${safe(cfg.className ? cfg.className + '_' : '')}${safe(title)}_${new Date().toISOString().slice(0, 10)}.docx`);
       toast(`已匯出：彙整表＋${pages.length} 篇作文`);
     },
     /* 匯出單一學生 */
     exportOne(T, row) {
       const m = Insight.metrics(row), cfg = T.cfg || {};
-      download(pack(studentPage(m, cfg.className, true), `${row.seat} 號 ${row.title}`), `${safe(row.seat)}號_${safe(row.essayTitle || row.title)}.docx`);
+      download(pack(studentPage(m, cfg.className, true, (T.reviews || {})[row.seat + '|' + row.aid]), `${row.seat} 號 ${row.title}`), `${safe(row.seat)}號_${safe(row.essayTitle || row.title)}.docx`);
     },
     _pack: pack, _cover: cover, _page: studentPage,
   };

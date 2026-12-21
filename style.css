@@ -228,6 +228,50 @@ td.no { color: #a3b1ae; }
 .st-pill { font-size: 13px; padding: 2px 10px; border-radius: 99px; background: var(--orange-l); color: #9a4a00; }
 .st-pill.done { background: var(--teal-l); color: var(--teal-d); }
 
+/* ---------- 寫作歷程分析 ---------- */
+.flow h3 { font-size: 17px; margin: 18px 0 8px; color: var(--teal-d); }
+.flow-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.flow-head h2 { margin: 0; }
+.flow-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.flow-tools select { max-width: 280px; }
+.flow .kpi b small { font-size: 14px; font-weight: 600; color: var(--sub); }
+.demo-note { background: var(--orange-l); color: #7a3d00; border-radius: 10px; padding: 6px 12px; font-size: 14px; margin: 10px 0 0; }
+.flow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; }
+.flow-h3row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.bars { display: grid; grid-template-columns: max-content 1fr 4.2em; gap: 7px 10px; align-items: center; font-size: 15px; }
+.bars .track { display: block; height: 16px; }
+.bars .bar { display: block; height: 16px; border-radius: 0 4px 4px 0; background: var(--teal); }
+.bars .bar.muted { background: #b7c5c2; }
+.bars .bar.done { background: var(--teal-d); }
+.bars .val { color: var(--sub); font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+.tag { font-size: 12px; padding: 1px 7px; border-radius: 99px; background: var(--teal-l); color: var(--teal-d); margin-left: 4px; white-space: nowrap; }
+.insights { list-style: none; margin: 0; padding: 0; }
+.insights li { background: var(--blue-l); border-radius: 12px; padding: 9px 14px; margin-bottom: 8px; font-size: 15px; }
+.insights li b { color: #1d4f91; }
+.alerts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 8px; }
+.alert { display: grid; grid-template-columns: 7.4em 1fr auto; align-items: center; gap: 4px 10px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.alert .a-main { display: flex; flex-direction: column; line-height: 1.35; white-space: nowrap; }
+.alert .who { font-weight: 800; }
+.alert .a-flags { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.alert .link-btn { white-space: nowrap; }
+.flag { font-size: 13px; padding: 2px 9px; border-radius: 99px; background: var(--orange-l); color: #8a4300; white-space: nowrap; }
+.flag.hint { background: var(--blue-l); color: #1d4f91; }
+.flag.cheat { background: #fde8e1; color: #9b2f06; }
+.flag.words { background: #f1ecfb; color: #5b3a99; }
+table.heat th.c, table.heat td.c { text-align: center; }
+table.heat td.num { font-variant-numeric: tabular-nums; }
+table.heat td.hot { color: #9b2f06; font-weight: 700; }
+table.heat td.h { text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; min-width: 4.6em; border-left: 2px solid #fff; }
+table.heat th small { font-weight: 400; }
+.h0 { color: #a3b1ae; font-weight: 400 !important; }
+.h1 { background: #eef7f6; } .h2 { background: #cbe9e5; } .h3 { background: #8fcdc6; }
+.h4 { background: #2a8a83; color: #fff; } .h5 { background: #0c5f5a; color: #fff; }
+table.heat td.live { box-shadow: inset 0 0 0 2px var(--orange); }
+table.heat.mini { margin-bottom: 10px; }
+.heat-legend { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; color: var(--sub); }
+.heat-legend i { width: 20px; height: 12px; border-radius: 3px; display: inline-block; }
+.heat-legend .live-key { margin-left: 10px; box-shadow: inset 0 0 0 2px var(--orange); background: #fff; }
+
 /* ---------- 對話框與提示 ---------- */
 .modal { position: fixed; inset: 0; background: rgba(20, 35, 33, .45); z-index: 50; display: grid; place-items: center; padding: 16px; }
 .modal[hidden] { display: none; }
@@ -239,7 +283,7 @@ td.no { color: #a3b1ae; }
 
 /* ---------- 手機與平板 ---------- */
 @media (max-width: 960px) {
-  .start, .stage-grid, .done-grid, .t-grid { grid-template-columns: 1fr; }
+  .start, .stage-grid, .done-grid, .t-grid, .flow-grid { grid-template-columns: 1fr; }
   .coach { position: static; }
   .room { grid-template-columns: 1fr; }
   .room-tabs { display: flex; gap: 8px; }
@@ -256,4 +300,6 @@ td.no { color: #a3b1ae; }
   .step .label { display: none; }
   .step.now .label { display: inline; }
   .brand { font-size: 18px; }
+  .alert { grid-template-columns: 1fr auto; }
+  .alert .a-flags { grid-column: 1 / -1; grid-row: 2; }
 }

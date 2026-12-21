@@ -1,0 +1,292 @@
+/* 寫作引導小教練：老師專區「寫作歷程分析」
+   - 有效操作時間：學生兩次操作（點選、打字、捲動）間隔在 2 分鐘內才計入，離開座位或發呆的時間不算。
+   - 只用座號；示範班級資料全為虛構，標記 demo。
+   本檔在 app.js 之前載入，函式在執行時才用到 app.js 的全域（esc、LS、API、Teacher…）。 */
+
+const IDLE_MS = 2 * 60 * 1000;
+const STAGE_SHORT = ['', '① 題目分析', '② 文體選擇', '③ 文章架構', '④ 寫作室'];
+const STAGE_TIPS = {
+  1: '下次上課可以先帶全班圈關鍵詞，一起說說題目要寫什麼。',
+  2: '可以拿兩三個題目，帶全班比較不同文體適合寫什麼。',
+  3: '可以先示範怎麼把想法分成幾段，每段寫一件事。',
+  4: '可以先示範怎麼把一件事寫具體：看到、聽到、說了什麼、心裡怎麼想。',
+};
+
+const Insight = {
+  aid: '',
+
+  /* ---------- 從一列作品整理出歷程數據 ---------- */
+  metrics(row) {
+    let st = null;
+    try { st = typeof row.state === 'string' ? (row.state ? JSON.parse(row.state) : null) : (row.state || null); } catch (e) { st = null; }
+    const submitted = row.status === '已繳交';
+    const stage = submitted ? 5 : Math.max(1, STAGE_NAMES.indexOf(row.progress));
+    const band = (st && st.band) || (/高|high/.test(String(row.band)) ? 'high' : 'mid');
+    const reached = submitted ? 4 : Math.min(4, Math.max(stage, (st && st.maxStage) || 0));
+    const time = st && st.time ? [1, 2, 3, 4].map(n => n <= reached ? (st.time[n] || 0) / 60000 : null) : null;
+    const chats = (st && st.room && st.room.chats) || [];
+    const paras = (st && st.s3 && st.s3.paras || []).map((p, i) => {
+      const l = chats[i] || [];
+      return { role: p.role, turns: l.filter(m => m.who === 'me' && !m.cheat && !m.hint).length, hints: l.filter(m => m.hint).length,
+        cheats: l.filter(m => m.cheat).length, mins: st.paraTime && st.paraTime[i] ? st.paraTime[i] / 60000 : 0 };
+    });
+    const topic = TOPICS.find(t => t.id === ((st && st.bank) || row.aid)) || null;
+    return { row, st, seat: String(row.seat), aid: String(row.aid), title: row.title, stage, submitted, band, goal: BANDS[band].goal,
+      time, total: time ? time.reduce((a, b) => a + (b || 0), 0) : null,
+      helps: +row.helps || 0, cheats: +row.cheats || 0, turns: +row.turns || 0, words: +row.words || 0,
+      genre: st && st.s2 ? st.s2.genre : '', sub: st && st.s2 ? st.s2.sub : '', genreName: row.genre || '',
+      key: st && st.s3 ? st.s3.key : '', best: topic ? topic.best : '', bestSub: topic && topic.sub || '', paras, demo: !!(st && st.demo) };
+  },
+
+  /* ---------- 小工具 ---------- */
+  avg: a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0,
+  median(a) { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; },
+  fm(v) { return v == null ? '—' : v < 1 ? '<1' : String(Math.round(v)); },
+  f1(v) { return (Math.round(v * 10) / 10).toFixed(1); },
+  bestName(m) { return m.best ? genreLabel(m.best, m.bestSub, m.band) : ''; },
+  offBest(m) { return m.genre && m.best && (m.genre !== m.best || (m.best === 'practical' && m.bestSub && m.sub !== m.bestSub)); },
+
+  /* 某環節「已經完成」的人花的時間（還在做的人時間還會增加，不放進平均） */
+  doneTimes(M, n) { return M.filter(m => m.time && (m.submitted || m.stage > n)).map(m => m.time[n - 1]); },
+
+  flags(m, med) {
+    const f = [];
+    if (!m.submitted && m.time) {
+      const cur = m.stage, t = m.time[cur - 1] || 0;
+      if (t >= Math.max(5, 2 * (med[cur] || 0))) f.push(['stuck', `⏳ 停在${STAGE_SHORT[cur]} ${Math.round(t)} 分鐘`]);
+    }
+    if (m.helps >= 4) f.push(['hint', `💡 用了 ${m.helps} 次提示`]);
+    if (m.cheats >= 1) f.push(['cheat', `🚫 要求代寫 ${m.cheats} 次`]);
+    if (m.submitted && m.words < m.goal * 0.6) f.push(['words', `📏 字數 ${m.words}／${m.goal}`]);
+    return f;
+  },
+
+  /* ---------- 卡片 ---------- */
+  card(T) {
+    const all = (T.rows || []).map(r => this.metrics(r));
+    const tools = API.demo ? `<button class="btn ghost sm" data-act="tDemoLoad">載入示範班級資料</button>${all.some(m => m.demo) ? '<button class="btn plain sm" data-act="tDemoClear">清除示範資料</button>' : ''}` : '';
+    if (!all.length) return `<div class="card flow"><div class="flow-head"><h2>📊 寫作歷程分析</h2><div class="flow-tools">${tools}</div></div>
+      <p class="muted">還沒有學生開始寫。${API.demo ? '可以先載入示範班級資料（28 人，全為虛構）看看分析畫面。' : ''}</p></div>`;
+    const cnt = {}; all.forEach(m => { cnt[m.aid] = (cnt[m.aid] || 0) + 1; });
+    const aids = Object.keys(cnt);
+    if (!aids.includes(this.aid)) this.aid = aids.sort((a, b) => cnt[b] - cnt[a])[0];
+    const M = all.filter(m => m.aid === this.aid).sort((a, b) => (+a.seat) - (+b.seat));
+    const seats = Math.max((T.cfg && +T.cfg.seats) || 0, M.length);
+    const pick = aids.length > 1 ? `<select id="flowAid" aria-label="選擇題目">${aids.map(a => { const r = all.find(m => m.aid === a); return `<option value="${esc(a)}" ${a === this.aid ? 'selected' : ''}>${esc(r.title)}（${cnt[a]} 人）</option>`; }).join('')}</select>` : `<span class="chip">${esc(M[0].title)}</span>`;
+    const med = {}; [1, 2, 3, 4].forEach(n => { med[n] = this.median(this.doneTimes(M, n)); });
+    const sub = M.filter(m => m.submitted), hasTime = M.some(m => m.time);
+
+    let html = `<div class="card flow"><div class="flow-head"><h2>📊 寫作歷程分析</h2><div class="flow-tools">${pick}
+      <button class="btn ghost sm" data-act="tCsv">⬇ 下載歷程資料（CSV）</button>${tools}</div></div>
+      ${M.some(m => m.demo) ? '<p class="demo-note">示範資料：28 人的虛構班級，只有座號與歷程數據，沒有作文內容。</p>' : ''}
+      <div class="kpis">
+        <div class="kpi"><b>${M.length}<small>／${seats}</small></b><span>已開始寫</span></div>
+        <div class="kpi"><b>${sub.length}</b><span>已繳交</span></div>
+        <div class="kpi"><b>${sub.length && hasTime ? Math.round(this.avg(sub.filter(m => m.time).map(m => m.total))) : '—'}<small> 分</small></b><span>完成一篇的平均有效時間</span></div>
+        <div class="kpi"><b>${sub.length ? Math.round(this.avg(sub.map(m => m.words))) : '—'}<small> 字</small></b><span>已繳交的平均字數</span></div>
+        <div class="kpi"><b>${M.length ? this.f1(this.avg(M.map(m => m.helps))) : '—'}<small> 次</small></b><span>平均用了幾次提示</span></div>
+      </div>`;
+    html += `<div class="flow-grid"><section><h3>目前停在哪一步</h3>${this.progressBars(M, seats)}</section>
+      <section><h3>各環節的平均有效時間</h3>${hasTime ? this.timeBars(M) : '<p class="muted small">這批資料沒有時間紀錄（舊版學生端）。</p>'}</section></div>`;
+    const ins = this.insights(M, seats, med);
+    if (ins.length) html += `<h3>給老師的教學提醒</h3><ul class="insights">${ins.map(x => `<li>${x}</li>`).join('')}</ul>`;
+    html += `<h3>需要關心的同學</h3>${this.alerts(M, med)}`;
+    html += `<div class="flow-h3row"><h3>每位同學的寫作歷程</h3>${this.legend()}</div>${this.heat(M)}`;
+    html += `<h3>文體選擇</h3>${this.genreBars(M)}`;
+    html += `<p class="note">有效操作時間：學生兩次操作（點選、打字、捲動）間隔在 2 分鐘內才計入，離開座位或發呆的時間不算。平均時間只算已經完成該環節的同學。</p></div>`;
+    return html;
+  },
+
+  bars(items) {
+    const max = Math.max(1, ...items.map(x => x.v));
+    return `<div class="bars">${items.map(x => `<span class="lab">${x.label}</span>
+      <span class="track" title="${esc(x.tip || '')}"><span class="bar ${x.cls || ''}" style="width:${x.v ? Math.max(2, x.v / max * 100) : 0}%"></span></span>
+      <span class="val">${x.text}</span>`).join('')}</div>`;
+  },
+
+  progressBars(M, seats) {
+    const items = [];
+    if (seats > M.length) items.push({ label: '還沒開始', v: seats - M.length, text: `${seats - M.length} 人`, cls: 'muted', tip: '還沒打開這個題目的座號' });
+    [1, 2, 3, 4].forEach(n => { const c = M.filter(m => !m.submitted && m.stage === n).length; items.push({ label: STAGE_SHORT[n], v: c, text: `${c} 人`, tip: `目前停在${STAGE_SHORT[n]}：${M.filter(m => !m.submitted && m.stage === n).map(m => m.seat + ' 號').join('、') || '沒有'}` }); });
+    const s = M.filter(m => m.submitted).length;
+    items.push({ label: '✅ 已繳交', v: s, text: `${s} 人`, cls: 'done', tip: `已繳交 ${s} 人` });
+    return this.bars(items);
+  },
+
+  timeBars(M) {
+    return this.bars([1, 2, 3, 4].map(n => {
+      const a = this.doneTimes(M, n);
+      return { label: STAGE_SHORT[n], v: this.avg(a), text: a.length ? `${this.f1(this.avg(a))} 分` : '—',
+        tip: a.length ? `完成這一步的 ${a.length} 人：平均 ${this.f1(this.avg(a))} 分、中位數 ${this.f1(this.median(a))} 分、最長 ${this.f1(Math.max(...a))} 分` : '還沒有人完成這一步' };
+    }));
+  },
+
+  insights(M, seats, med) {
+    const out = [];
+    const st = [1, 2, 3, 4].map(n => ({ n, a: this.doneTimes(M, n) })).filter(x => x.a.length >= 3);
+    // 寫作室本來就最花時間，所以看前三步裡哪一步最久
+    const pre = st.filter(x => x.n < 4);
+    if (pre.length >= 2) {
+      const p = pre.reduce((a, b) => this.avg(b.a) > this.avg(a.a) ? b : a), rest = pre.filter(x => x !== p);
+      const room = st.find(x => x.n === 4);
+      out.push(`${room ? `寫作室平均花 ${this.f1(this.avg(room.a))} 分鐘；` : ''}寫作前的三個步驟裡，全班在<b>${STAGE_SHORT[p.n]}</b>花最久（平均 ${this.f1(this.avg(p.a))} 分鐘，其他約 ${rest.map(x => this.f1(this.avg(x.a))).join('、')} 分鐘）。${STAGE_TIPS[p.n]}`);
+    }
+    // 寫作室最常卡住的段落（只比較用同一種段落架構的同學）
+    const keyCnt = {}; M.forEach(m => { if (m.key) keyCnt[m.key] = (keyCnt[m.key] || 0) + 1; });
+    const key = Object.keys(keyCnt).sort((a, b) => keyCnt[b] - keyCnt[a])[0];
+    if (key) {
+      const same = M.filter(m => m.key === key), hp = [];
+      same.forEach(m => m.paras.forEach((p, i) => { hp[i] = hp[i] || { role: p.role, h: 0, who: new Set() }; hp[i].h += p.hints; if (p.hints) hp[i].who.add(m.seat); }));
+      const worst = hp.map((x, i) => Object.assign({ i }, x)).filter(Boolean).sort((a, b) => b.h - a.h)[0];
+      if (worst && worst.h >= 3) out.push(`寫作室裡<b>第 ${worst.i + 1} 段（${esc(worst.role)}）</b>全班共用了 ${worst.h} 次提示（${worst.who.size} 人），是最常卡住的段落。可以全班一起想想這一段可以寫什麼。`);
+    }
+    const off = M.filter(m => this.offBest(m));
+    if (off.length >= 2) {
+      const by = {}; off.forEach(m => { const g = genreLabel(m.genre, m.sub, m.band); by[g] = (by[g] || 0) + 1; });
+      out.push(`有 ${off.length} 位同學選了題目建議以外的文體（${Object.entries(by).map(([g, c]) => `${esc(g)} ${c} 人`).join('、')}），可以和全班討論為什麼這個題目比較適合寫成<b>${esc(this.bestName(off[0]))}</b>。`);
+    }
+    const early = M.filter(m => !m.submitted && m.stage <= 2).length, notYet = Math.max(0, seats - M.length);
+    if (early + notYet >= 2) out.push(`還有 ${[notYet ? `${notYet} 位同學還沒開始` : '', early ? `${early} 位停在前兩步` : ''].filter(Boolean).join('、')}，可以先個別協助，讓他們跟上進度。`);
+    const sub = M.filter(m => m.submitted);
+    if (sub.length >= 3) { const low = sub.filter(m => m.words < m.goal * 0.6).length; out.push(`已繳交 ${sub.length} 篇，平均 ${Math.round(this.avg(sub.map(m => m.words)))} 字${low ? `，其中 ${low} 篇不到目標字數（${sub[0].goal} 字）的六成` : ''}。`); }
+    return out.slice(0, 5);
+  },
+
+  alerts(M, med) {
+    const list = M.map(m => ({ m, f: this.flags(m, med) })).filter(x => x.f.length).sort((a, b) => b.f.length - a.f.length || (+a.m.seat) - (+b.m.seat));
+    if (!list.length) return '<p class="muted small">目前沒有需要特別關心的同學。</p>';
+    return `<div class="alerts">${list.map(x => `<div class="alert"><div class="a-main"><span class="who">${esc(x.m.seat)} 號</span>
+      <span class="small muted">${x.m.submitted ? '已繳交' : '停在' + STAGE_SHORT[x.m.stage]}</span></div>
+      <div class="a-flags">${x.f.map(f => `<span class="flag ${f[0]}">${esc(f[1])}</span>`).join('')}</div>
+      <button class="link-btn" data-act="tView" data-k="${esc(x.m.seat + '|' + x.m.aid)}">查看</button></div>`).join('')}</div>`;
+  },
+
+  legend() {
+    return `<span class="heat-legend" aria-label="顏色深淺說明">花的時間 少<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><i class="h5"></i>多
+      <i class="live-key"></i>正在進行</span>`;
+  },
+
+  heat(M) {
+    const cols = [1, 2, 3, 4].map(n => Math.max(0.01, ...M.map(m => m.time && m.time[n - 1] != null ? m.time[n - 1] : 0)));
+    const cell = (m, n) => {
+      if (!m.time) return '<td class="h h0">—</td>';
+      const v = m.time[n - 1];
+      if (v == null) return '<td class="h h0" title="還沒到這一步">—</td>';
+      const lv = Math.min(5, Math.max(1, Math.ceil(v / cols[n - 1] * 5)));
+      const live = !m.submitted && m.stage === n;
+      return `<td class="h h${lv} ${live ? 'live' : ''}" title="${m.seat} 號・${STAGE_SHORT[n]}：${this.f1(v)} 分鐘${live ? '（正在進行）' : ''}">${this.fm(v)}</td>`;
+    };
+    return `<div class="tbl-wrap"><table class="heat"><thead><tr><th>座號</th><th>目前進度</th>${[1, 2, 3, 4].map(n => `<th class="c">${STAGE_SHORT[n]}<br><small>分鐘</small></th>`).join('')}
+      <th class="c">合計<br><small>分鐘</small></th><th class="c">回答</th><th class="c">提示</th><th class="c">攔截</th><th class="c">字數<br><small>目標 ${M[0] ? M[0].goal : ''}</small></th><th></th></tr></thead>
+      <tbody>${M.map(m => `<tr><td><b>${esc(m.seat)}</b></td><td class="small">${m.submitted ? '<span class="st-pill done">已繳交</span>' : esc(STAGE_SHORT[m.stage])}</td>
+        ${[1, 2, 3, 4].map(n => cell(m, n)).join('')}<td class="c num">${this.fm(m.total)}</td><td class="c num">${m.turns}</td>
+        <td class="c num ${m.helps >= 4 ? 'hot' : ''}">${m.helps >= 4 ? '💡' : ''}${m.helps}</td><td class="c num ${m.cheats ? 'hot' : ''}">${m.cheats ? '🚫' : ''}${m.cheats}</td>
+        <td class="c num ${m.submitted && m.words < m.goal * 0.6 ? 'hot' : ''}">${m.words || '—'}</td>
+        <td><button class="link-btn" data-act="tView" data-k="${esc(m.seat + '|' + m.aid)}">查看</button></td></tr>`).join('')}</tbody></table></div>`;
+  },
+
+  genreBars(M) {
+    const by = {};
+    M.filter(m => m.genre).forEach(m => { const g = genreLabel(m.genre, m.sub, m.band); by[g] = by[g] || { v: 0, best: !this.offBest(m) }; by[g].v++; });
+    const keys = Object.keys(by).sort((a, b) => by[b].v - by[a].v);
+    if (!keys.length) return '<p class="muted small">還沒有同學選文體。</p>';
+    return this.bars(keys.map(g => ({ label: `${esc(g)}${by[g].best && M[0].best ? ' <span class="tag">題目建議</span>' : ''}`, v: by[g].v, text: `${by[g].v} 人`, cls: by[g].best ? '' : 'muted' })));
+  },
+
+  /* ---------- 單一學生：寫作歷程 ---------- */
+  detailHTML(row) {
+    const m = this.metrics(row);
+    if (!m.time) return '';
+    let html = `<h3>寫作歷程</h3><div class="tbl-wrap"><table class="heat mini"><thead><tr>${[1, 2, 3, 4].map(n => `<th class="c">${STAGE_SHORT[n]}</th>`).join('')}<th class="c">合計</th></tr></thead>
+      <tbody><tr>${[1, 2, 3, 4].map(n => `<td class="c num">${m.time[n - 1] == null ? '—' : this.f1(m.time[n - 1]) + ' 分'}</td>`).join('')}<td class="c num"><b>${this.f1(m.total)} 分</b></td></tr></tbody></table></div>`;
+    if (m.paras.some(p => p.turns || p.hints || p.cheats)) {
+      html += `<div class="tbl-wrap"><table class="heat mini"><thead><tr><th>寫作室段落</th><th class="c">回答</th><th class="c">提示</th><th class="c">攔截</th><th class="c">有效時間</th></tr></thead><tbody>
+        ${m.paras.map((p, i) => `<tr><td>第 ${i + 1} 段・${esc(p.role)}</td><td class="c num">${p.turns}</td><td class="c num">${p.hints}</td><td class="c num">${p.cheats}</td><td class="c num">${p.mins ? this.f1(p.mins) + ' 分' : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+    }
+    return html;
+  },
+
+  /* ---------- 下載 CSV ---------- */
+  csv(T) {
+    const M = (T.rows || []).map(r => this.metrics(r)).filter(m => m.aid === this.aid).sort((a, b) => (+a.seat) - (+b.seat));
+    if (!M.length) return toast('沒有資料可以下載');
+    const q = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const t = v => v == null ? '' : this.f1(v);
+    const head = ['座號', '題目', '目前進度', '題目分析(分)', '文體選擇(分)', '文章架構(分)', '寫作室(分)', '合計(分)', '回答次數', '提示次數', '代寫攔截', '字數', '目標字數', '文體', '更新時間'];
+    const lines = M.map(m => [m.seat, m.title, m.submitted ? '已繳交' : STAGE_NAMES[m.stage], ...(m.time || [null, null, null, null]).map(t), t(m.total), m.turns, m.helps, m.cheats, m.words, m.goal, m.genreName, m.row.updated].map(q).join(','));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + [head.join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = `寫作歷程_${M[0].title}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  },
+
+  /* ---------- 示範班級（全為虛構，只有座號） ---------- */
+  DEMO: [
+    // 座號, 進度(5=已繳交), 文體, ①②③④ 有效分鐘（null=還沒到）, 提示, 攔截, 字數
+    [1, 5, 'narrative', 4.2, 2.8, 7.1, 24.3, 1, 0, 286], [2, 4, 'narrative', 5.1, 2.2, 9.4, 16.2, 2, 0, 148],
+    [3, 3, 'narrative', 6.3, 3.6, 10.8, null, 0, 0, 0], [5, 5, 'narrative', 3.4, 2.1, 6.2, 21.8, 0, 1, 241],
+    [6, 4, 'narrative', 7.2, 4.8, 9.6, 20.7, 5, 2, 96], [7, 5, 'lyric', 3.9, 5.7, 8.3, 27.1, 1, 0, 305],
+    [8, 1, '', 12.8, null, null, null, 0, 0, 0], [9, 5, 'narrative', 3.1, 2.4, 7.4, 25.2, 1, 0, 312],
+    [10, 4, 'narrative', 4.4, 3.2, 8.1, 11.6, 1, 0, 73], [11, 5, 'narrative', 5.2, 3.1, 9.2, 29.6, 3, 0, 268],
+    [12, 5, 'narrative', 4.1, 2.3, 6.4, 25.9, 2, 0, 294], [14, 2, 'lyric', 4.8, 7.3, null, null, 0, 0, 0],
+    [15, 5, 'diary', 2.9, 1.8, 4.6, 14.7, 0, 0, 172], [16, 4, 'narrative', 5.8, 2.9, 17.6, 9.3, 4, 0, 61],
+    [17, 3, 'narrative', 5.3, 3.4, 21.2, null, 0, 0, 0], [18, 5, 'narrative', 4.0, 2.7, 9.7, 28.4, 2, 0, 330],
+    [19, 5, 'lyric', 6.1, 4.2, 8.8, 31.2, 4, 1, 276], [20, 4, 'narrative', 3.2, 2.0, 7.3, 18.9, 1, 0, 188],
+    [22, 5, 'narrative', 4.3, 2.2, 7.9, 23.4, 1, 0, 259], [23, 4, 'narrative', 4.9, 3.8, 11.7, 35.6, 6, 1, 142],
+    [24, 5, 'narrative', 3.3, 2.6, 5.8, 19.6, 0, 0, 160], [25, 3, 'narrative', 4.1, 2.4, 8.7, null, 0, 0, 0],
+    [26, 4, 'narrative', 5.6, 3.1, 8.4, 14.2, 2, 0, 121], [28, 5, 'narrative', 4.7, 2.1, 7.2, 26.1, 1, 0, 288],
+  ],
+
+  demoClass() {
+    const t = TOPICS.find(x => x.id === 'm1'), band = 'mid', now = Date.now();
+    let seed = 20261222;
+    const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+    const works = LS.get('wc_demo_works', {});
+    Object.keys(works).forEach(k => { if (k.endsWith('|m1')) delete works[k]; });
+    this.DEMO.forEach((d, idx) => {
+      const [seat, stage, genre, t1, t2, t3, t4, helps, cheats, words] = d;
+      const sub = genre === 'diary' ? 'diary' : '', g = genre === 'diary' ? 'practical' : genre;
+      const st = newState(seat, { id: t.id, title: t.title, desc: t.desc, bank: t.id }, band);
+      st.demo = true; st.stage = Math.min(stage, 5); st.maxStage = st.stage; st.submitted = stage === 5;
+      st.time = { 1: t1 * 60000, 2: (t2 || 0) * 60000, 3: (t3 || 0) * 60000, 4: (t4 || 0) * 60000 };
+      if (g) { st.s2.genre = g; st.s2.sub = sub; }
+      const c = [rnd() < 0.7, rnd() < 0.5, rnd() < 0.6];
+      ['s1', 's2', 's3'].forEach((k, i) => { if (stage > i + 1 && c[i]) st[k].comments = 1; else if (stage > i + 1) st[k].skipped = true; });
+      if (stage >= 3) { st.s3.key = structureKey(g, sub); st.s3.paras = STRUCTURES[st.s3.key].map(p => ({ role: p.role, hint: p.hint, plan: '（示範資料）' })); }
+      let turns = 0;
+      if (stage >= 4) {
+        const P = st.s3.paras.length, upto = stage === 5 ? P - 1 : Math.min(P - 1, Math.floor(words / 80));
+        const w = [1, 2, 4, 1].slice(0, P), hp = new Array(P).fill(0), cp = new Array(P).fill(0), tp = [];
+        for (let h = 0; h < helps; h++) { let r = rnd() * w.slice(0, upto + 1).reduce((a, b) => a + b, 0), i = 0; while (r > w[i] && i < upto) { r -= w[i]; i++; } hp[i]++; }
+        for (let k = 0; k < cheats; k++) cp[Math.min(upto, 1 + Math.floor(rnd() * upto))]++;
+        st.room.chats = []; st.paraTime = [];
+        for (let i = 0; i <= upto; i++) {
+          const n = i === upto && stage === 4 ? 1 + Math.floor(rnd() * 2) : 2 + Math.floor(rnd() * 3) + hp[i];
+          const list = [{ who: 'ai', text: '（示範提問）' }];
+          for (let k = 0; k < n; k++) { list.push({ who: 'me', text: '（示範回答）' }, { who: 'ai', text: '（示範提問）' }); turns++; }
+          for (let k = 0; k < hp[i]; k++) list.push({ who: 'me', text: '💡 我想不出來，給我提示', hint: true }, { who: 'ai', text: '（示範提示）' });
+          for (let k = 0; k < cp[i]; k++) list.push({ who: 'me', text: '（要求代寫，已攔截）', cheat: true }, { who: 'warn', text: '小教練不能幫你寫喔！' });
+          st.room.chats.push(list); tp.push(n + hp[i] * 1.5);
+        }
+        const tw = tp.reduce((a, b) => a + b, 0);
+        st.room.chats.forEach((_, i) => { st.paraTime[i] = Math.round(t4 * 60000 * tp[i] / tw); });
+        st.room.idx = stage === 5 ? P : upto; st.room.started = true;
+      }
+      st.counts = { turns, helps, cheats };
+      const row = { seat: String(seat), aid: 'm1', title: t.title, band, genre: g ? genreLabel(g, sub, band) : '', progress: stage === 5 ? '已繳交' : STAGE_NAMES[stage],
+        c1: !!st.s1.comments, c2: !!st.s2.comments, c3: !!st.s3.comments, turns, helps, cheats, words, essayTitle: t.title, essay: '', review: '',
+        status: stage === 5 ? '已繳交' : '寫作中', updated: fmtTime(new Date(now - (this.DEMO.length - idx) * 97000)), state: JSON.stringify(st) };
+      works[row.seat + '|m1'] = row;
+    });
+    LS.set('wc_demo_works', works);
+    const cfg = LS.get('wc_demo_config', { className: '示範班級', band: 'mid', seats: 28, assignments: [] });
+    cfg.seats = 28; cfg.band = 'mid'; if (!cfg.assignments.some(a => a.id === 'm1')) cfg.assignments.unshift({ id: 'm1', title: t.title, desc: t.desc, bank: 'm1' });
+    LS.set('wc_demo_config', cfg);
+    this.aid = 'm1';
+  },
+
+  demoClear() {
+    const works = LS.get('wc_demo_works', {});
+    Object.keys(works).forEach(k => { try { if (JSON.parse(works[k].state || '{}').demo) delete works[k]; } catch (e) { /* 留著 */ } });
+    LS.set('wc_demo_works', works);
+  },
+};

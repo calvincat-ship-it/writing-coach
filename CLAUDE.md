@@ -3,7 +3,8 @@
 國小中、高年級作文引導網頁。學生依「題目分析 → 文體選擇 → 文章架構 → 寫作室」完成作文；每個環節都分「學生自己想 → AI 評論（可略過）→ AI 分析」。前端放 GitHub Pages，後端是老師自己 Google 試算表裡的 Apps Script（存 AI 金鑰、收作品與歷程）。沒有後端網址時是離線示範模式。
 
 ## 檔案
-- `index.html`、`style.css`、`js/data.js`（課綱文體、段落架構、題庫）、`js/app.js`（學生端、老師專區、離線示範引擎）
+- `index.html`、`style.css`、`js/data.js`（課綱文體、段落架構、題庫）、`js/insight.js`（老師專區「寫作歷程分析」、示範班級資料；在 app.js 之前載入）、`js/app.js`（學生端、老師專區、離線示範引擎、有效操作時間記錄）
+- `tests/ai_eval.mjs`：真 AI 實測腳本（需老師部署後端；每次呼叫都會產生 AI 費用，目前暫停使用）
 - `backend/Code.gs`（Apps Script 後端：選單、doPost、AI 呼叫、提示詞）、`backend/部署說明.md`
 - `serve.js`：本機預覽（port 5178，根目錄 `.claude/launch.json` 的 `writing-coach`）
 

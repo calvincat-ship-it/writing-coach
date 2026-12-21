@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.00';
+const APP_VERSION = 'v1.10';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -177,8 +177,23 @@ function newState(seat, asg, band) {
     s2: { genre: '', sub: '', reason: '', comment: null, comments: 0, skipped: false, analysis: null },
     s3: { key: '', paras: [], comment: null, comments: 0, skipped: false, analysis: null },
     room: { idx: 0, chats: [], ready: [], paper: [], essayTitle: asg.title, review: null, started: false },
-    counts: { turns: 0, helps: 0, cheats: 0 }, submitted: false, created: Date.now(), updated: Date.now() };
+    counts: { turns: 0, helps: 0, cheats: 0 }, time: { 1: 0, 2: 0, 3: 0, 4: 0 }, paraTime: [], submitted: false, created: Date.now(), updated: Date.now() };
 }
+
+/* ---------- 有效操作時間：兩次操作間隔在 2 分鐘內才計入（IDLE_MS 在 insight.js） ---------- */
+function trackActive() {
+  const st = App.state, now = Date.now();
+  if (!st || location.hash === '#teacher' || st.stage > 4) { App.lastAct = 0; return; }
+  if (!st.time) st.time = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const gap = App.lastAct ? now - App.lastAct : 0;
+  if (gap > 0 && gap <= IDLE_MS) {
+    st.time[st.stage] = (st.time[st.stage] || 0) + gap;
+    if (st.stage === 4 && st.room.idx < st.s3.paras.length) { st.paraTime = st.paraTime || []; st.paraTime[st.room.idx] = (st.paraTime[st.room.idx] || 0) + gap; }
+  }
+  App.lastAct = now;
+}
+['pointerdown', 'keydown', 'input', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, trackActive, { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { trackActive(); App.lastAct = 0; if (App.state) saveLocal(); } });
 
 /* ---------- 同步到老師的試算表 ---------- */
 function paperText(st) { return st.room.paper.filter(p => p && p.trim()).map(p => p.trim()).join('\n'); }
@@ -706,7 +721,7 @@ const ACTIONS = {
   review: () => runReview(),
   submit: () => {
     if (!confirm('確定要繳交給老師嗎？繳交後還是可以回來修改。')) return;
-    const st = App.state; st.submitted = true; st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
+    const st = App.state; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
   },
   download: () => downloadEssay(),
 };
@@ -783,7 +798,7 @@ const Teacher = {
         <div class="copy-box"><input type="password" id="pinInput" placeholder="教師密碼"><button class="btn" data-act="tLogin">進入</button></div></div>`;
       m.innerHTML = html; return;
     }
-    html += `<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${this.tableCard()}`;
+    html += `<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${Insight.card(this)}${this.tableCard()}`;
     m.innerHTML = html;
   },
 
@@ -833,6 +848,11 @@ const Teacher = {
     const sec = (title, mine, s, n) => `<h3>${title}</h3><div class="small">${mine}</div>
       ${s && s.comment ? `<div class="ai-card comment"><b>AI 評論</b>：${esc(s.comment.good)}<ul>${(s.comment.tips || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : `<p class="small muted">${s && s.skipped ? '學生選擇略過 AI 評論' : '沒有請 AI 評論'}</p>`}${s && s.analysis ? analysisCard(n, s.analysis) : ''}`;
     let html = `<div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${esc(row.title)}</h2><button class="btn plain sm" data-act="tClose">關閉</button></div>`;
+    html += Insight.detailHTML(row);
+    if (st && st.demo) {
+      html += `<p class="demo-note">示範資料：這位虛構同學只有寫作歷程數據，沒有作文內容。</p>`;
+      const md = $('#modal'); md.innerHTML = `<div class="modal-box">${html}</div>`; md.hidden = false; return;
+    }
     if (st) {
       html += sec('① 題目分析', `關鍵詞：${esc(st.s1.keywords)}<br>要寫什麼：${esc(st.s1.meaning)}<br>重點：${esc(st.s1.focus)}`, st.s1, 1);
       html += sec('② 文體選擇', `文體：${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}<br>理由：${esc(st.s2.reason)}`, st.s2, 2);
@@ -874,6 +894,12 @@ const Teacher = {
     },
     tView: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) Teacher.detail(r); },
     tClose: () => { $('#modal').hidden = true; },
+    tCsv: () => Insight.csv(Teacher),
+    tDemoLoad: async () => {
+      if (Object.keys(LS.get('wc_demo_works', {})).some(k => k.endsWith('|m1')) && !confirm('會用 28 人的示範班級資料，取代這台電腦上「我最難忘的一天」的示範紀錄。確定嗎？')) return;
+      Insight.demoClass(); Teacher.cfg = LS.get('wc_demo_config', Teacher.cfg); await Teacher.load(true); Teacher.draw(); toast('已載入示範班級資料（全為虛構）');
+    },
+    tDemoClear: async () => { Insight.demoClear(); await Teacher.load(true); Teacher.draw(); toast('已清除示範資料'); },
   },
 
   readCfg() {
@@ -884,7 +910,10 @@ const Teacher = {
   },
 };
 
-document.addEventListener('change', e => { if (e.target.id === 'cfBand') { Teacher.readCfg(); Teacher.draw(); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'cfBand') { Teacher.readCfg(); Teacher.draw(); }
+  if (e.target.id === 'flowAid') { Insight.aid = e.target.value; Teacher.draw(); }
+});
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') e.target.hidden = true; });
 
 /* ======================================================================

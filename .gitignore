@@ -1,0 +1,10 @@
+# 系統檔
+desktop.ini
+.DS_Store
+Thumbs.db
+node_modules/
+
+# 本機測試素材（可能含真實學生作文或姓名，勿入 repo）
+_test*.json
+_diag*.json
+_export*/

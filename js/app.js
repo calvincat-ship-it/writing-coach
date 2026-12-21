@@ -1,0 +1,917 @@
+/* 寫作引導小教練：學生端＋老師專區 */
+'use strict';
+
+const APP_VERSION = 'v1.00';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nl2br = s => esc(s).replace(/\n/g, '<br>');
+const countChars = s => String(s || '').replace(/[\s　]/g, '').length;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 空間不足時略過 */ } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) { /* 略過 */ } },
+};
+
+function toast(msg, ms = 2600) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+const STAGE_NAMES = ['', '題目分析', '文體選擇', '文章架構', '寫作室', '完成'];
+
+/* ======================================================================
+   後端連線：有 Apps Script 網址就連線，沒有就用離線示範引擎
+   ====================================================================== */
+const API = {
+  url: '', demo: true,
+  init() {
+    const p = new URLSearchParams(location.search);
+    const u = p.get('api');
+    if (u && /^https:\/\/script\.google(usercontent)?\.com\//.test(u)) LS.set('wc_api', u);
+    this.url = p.get('demo') === '1' ? '' : (LS.get('wc_api', '') || '');
+    this.demo = !this.url;
+  },
+  async call(action, payload = {}) {
+    if (this.demo) return Offline.handle(action, payload);
+    return API.post(this.url, Object.assign({ action }, payload));
+  },
+  async post(url, body) {
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' });
+    } catch (e) { throw new Error('連不上網路或後端，請檢查網路後再試一次'); }
+    let j;
+    try { j = await res.json(); } catch (e) { throw new Error('後端回應格式不對（是否已部署成「網頁應用程式」？）'); }
+    if (!j.ok) throw new Error(j.error || '後端發生錯誤');
+    return j;
+  },
+};
+
+/* ======================================================================
+   離線示範引擎：沒有連線時，用內建題庫與規則模擬 AI，方便示範與測試
+   ====================================================================== */
+const Offline = {
+  async handle(action, p) {
+    if (action === 'config') return { ok: true, config: LS.get('wc_demo_config', { className: '示範班級', band: 'mid', seats: 28, assignments: [] }), aiReady: true };
+    if (action === 'save') { const m = LS.get('wc_demo_works', {}); m[p.summary.seat + '|' + p.summary.aid] = Object.assign({ updated: fmtTime(new Date()), state: JSON.stringify(p.state) }, p.summary); LS.set('wc_demo_works', m); return { ok: true }; }
+    if (action === 't_login') return { ok: true, sheetUrl: '' };
+    if (action === 't_list') return { ok: true, rows: Object.values(LS.get('wc_demo_works', {})) };
+    if (action === 't_setconfig') { LS.set('wc_demo_config', p.config); return { ok: true, config: p.config }; }
+    if (action === 'ai') { await sleep(500 + Math.random() * 500); return { ok: true, data: Offline.ai(p.task, p.data, App.state), model: '離線示範' }; }
+    throw new Error('未知的動作');
+  },
+
+  ai(task, d, st) {
+    const t = TOPICS.find(x => x.id === st.bank || x.id === st.aid) || null;
+    const band = st.band;
+    switch (task) {
+      case 's1_comment': {
+        const kws = t ? t.keywords : [];
+        const missed = kws.filter(k => !String(d.keywords).includes(k));
+        const tips = [];
+        if (missed.length) tips.push(`再讀一次題目，「${missed[0]}」也是很重要的詞喔，它告訴你要寫什麼？`);
+        if (countChars(d.meaning) < 10) tips.push('「題目要我寫什麼」可以再說清楚一點：是要寫人、寫一件事、介紹東西，還是說出看法？');
+        if (countChars(d.focus) < 8) tips.push('想一想：寫完以後，你最想讓讀者知道什麼？把重點說得更具體。');
+        if (!tips.length) tips.push('你的分析很完整！接著看看小教練的分析，比較看看有沒有不一樣的地方。');
+        return { good: `你有圈出「${d.keywords}」，知道先找題目裡的重要詞，這是審題的好習慣！`, tips: tips.slice(0, 2) };
+      }
+      case 's1_analysis':
+        if (t) return { keywords: t.keywords, meaning: t.meaning, scope: t.scope, directions: t.directions, watch: t.watch };
+        return { keywords: d.keywords ? String(d.keywords).split(/[、,，\s]+/).filter(Boolean) : [st.title],
+          meaning: `題目「${st.title}」要你把題目裡的重點寫清楚，所有內容都要和題目有關。`,
+          scope: '先確定要寫的是人、事、物、景，還是一個看法，範圍不要太大。',
+          directions: ['寫自己親身經歷的事', '挑一個最有感覺的部分寫詳細', '寫出自己的想法或感受'],
+          watch: '寫到後來變成別的事情，就會離題。寫每一段前，先回頭看一次題目。' };
+      case 's2_comment': {
+        const best = t ? t.best : '';
+        if (best && d.genre === best) return { good: `你選了${d.genreLabel}，理由也說得出來，和題目很配合！`, tips: ['想一想：這個文體的文章通常分成哪幾個部分？下一步會用到喔。'] };
+        const other = t ? t.others.find(o => o[0] === d.genre) : null;
+        return { good: '你有想清楚自己為什麼選這個文體，很好！', tips: [other ? other[1] : '再讀一次題目，想想題目比較希望你「說一件事」「說出感受」「介紹東西」還是「說出看法」。'] };
+      }
+      case 's2_analysis': {
+        const key = t ? t.best : (band === 'high' ? 'narrative' : 'narrative');
+        const best = genreLabel(key, t && t.sub, band);
+        const why = { narrative: '題目要你寫一件事或一個人，用記敘文把經過寫清楚最合適。', lyric: '題目重點在心情和感受，抒情文最能表達。',
+          expository: '題目要你介紹或說明，說明文能讓讀者有條理地看懂。', argument: '題目問「該不該」，需要說出看法和理由，適合議論文。',
+          practical: '題目指定了文章的用途，要用應用文的格式來寫。' }[key];
+        const others = (t ? t.others : []).map(o => ({ genre: GENRES[o[0]].name, note: o[1] }));
+        const same = d.genre === key;
+        return { best, reason: why, others, about: same ? '你的選擇和小教練一樣，理由也合理，就用這個文體寫吧！' : `你選的是${d.genreLabel}，也有道理；不過${best}會更貼近題目。你可以再想一想，決定要不要換。` };
+      }
+      case 's3_comment': {
+        const paras = st.s3.paras;
+        let short = -1, min = 1e9;
+        paras.forEach((p, i) => { const n = countChars(p.plan); if (n < min) { min = n; short = i; } });
+        const tips = [];
+        if (min < 8 && short >= 0) tips.push(`第 ${short + 1} 段「${paras[short].role}」想寫的內容還有點少，可以多想一個要寫的重點。`);
+        tips.push('檢查一下：每一段的內容都有扣緊題目嗎？');
+        return { good: '每一段都有想好要寫什麼，架構很清楚！', tips: tips.slice(0, 2) };
+      }
+      case 's3_analysis': {
+        const key = structureKey(st.s2.genre, st.s2.sub);
+        const order = STRUCTURES[key].map(p => p.role).join('→');
+        return { paras: STRUCTURES[key].map(p => ({ role: p.role, hint: p.hint })),
+          overall: `照「${order}」的順序寫，讀者最容易看懂。` + (t ? `可以把「${t.directions[0]}」當成主要內容，放在中間的段落寫詳細。` : '') };
+      }
+      case 'room_turn': {
+        const r = st.room, i = r.idx, para = STRUCTURES[st.s3.key][i] || { open: '這一段你想寫什麼？', probes: [] };
+        const redo = !!d.redo;
+        const mine = (r.chats[i] || []).slice(redo ? r.redo.from : 0).filter(m => m.who === 'me' && !m.cheat && !m.hint);
+        if (redo && !d.latest) return { reply: `稿紙上這一段已經有內容了，我們再加一點細節。${para.probes[0] || '當時你看到、聽到或心裡想到什麼？'}`, ready: false, focus: '補充細節' };
+        if (redo && mine.length >= 1 && mine.reduce((a, m) => a + countChars(m.text), 0) >= 15) return { reply: '加得很好！把新的細節整理進這一段，再送回稿紙吧。', ready: true, focus: '整理成段' };
+        if (!d.latest) return { reply: `我們來寫第 ${i + 1} 段「${st.s3.paras[i].role}」。${para.open}`, ready: false, focus: '主要內容' };
+        if (/提示/.test(d.latest)) {
+          const q = para.probes[mine.length % Math.max(1, para.probes.length)] || para.open;
+          return { reply: `沒關係，我們換個方式想：${q}可以只說一兩句就好。`, ready: false, focus: '換個問法' };
+        }
+        const total = mine.reduce((a, m) => a + countChars(m.text), 0);
+        const need = band === 'high' ? 60 : 40;
+        if (mine.length >= 2 && total >= need) return { reply: '說得很具體！這一段的材料已經夠了，把你剛剛說的話整理成一段，送到稿紙吧。', ready: true, focus: '整理成段' };
+        const praise = ['這個內容很具體！', '我好像看到那個畫面了！', '嗯，說得很清楚。'][mine.length % 3];
+        const probe = para.probes[(mine.length - 1) % Math.max(1, para.probes.length)] || '可以再多說一點當時的情形嗎？';
+        const focus = /看到|聽到|聞到|顏色|聲音|畫面/.test(probe) ? '五感細節' : /心|想|感覺/.test(probe) ? '心情想法' : /說/.test(probe) ? '人物對話' : '補充細節';
+        return { reply: `${praise}${probe}`, ready: false, focus };
+      }
+      case 'review': {
+        const paper = st.room.paper, words = countChars(paper.join('')), goal = BANDS[band].goal;
+        const improve = [];
+        let si = 0; paper.forEach((p, i) => { if (countChars(p) < countChars(paper[si])) si = i; });
+        improve.push({ where: `第 ${si + 1} 段`, tip: '這一段比較短，可以再加一個看到、聽到或心裡想的細節。' });
+        if (words < goal * 0.8) improve.push({ where: '全文', tip: `目前 ${words} 字，目標約 ${goal} 字，可以點稿紙上的「🔁 回寫作室加細節」，再多聊一些細節。` });
+        else improve.push({ where: '結尾', tip: '最後一段可以再呼應題目，讓讀者知道你最想說的是什麼。' });
+        const wordsTips = [];
+        const then = (paper.join('').match(/然後/g) || []).length;
+        if (then >= 3) wordsTips.push(`「然後」用了 ${then} 次，可以換成「接著」「後來」「於是」。`);
+        paper.forEach((p, i) => { if (p && !/[。！？」]$/.test(p.trim())) wordsTips.push(`第 ${i + 1} 段最後記得加上句號。`); });
+        return { good: ['每一段都有依照規劃的重點來寫，段落很分明。', '內容是你自己的經驗和想法，讀起來很真實。'],
+          improve, words: wordsTips.slice(0, 3), cheer: '你已經完成一篇完整的作文了！照著建議改一改，會更棒！' };
+      }
+    }
+    throw new Error('未知的 AI 環節');
+  },
+};
+
+function fmtTime(d) { const z = n => String(n).padStart(2, '0'); return `${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; }
+
+/* ======================================================================
+   學生端
+   ====================================================================== */
+const App = {
+  cfg: null, state: null, busy: '', pick: { seat: '', aid: '', band: 'mid' }, pane: 'chat', syncErr: false,
+  editingCompose: false,
+};
+
+function stateKey(seat, aid) { return `wc_state_${seat}_${aid}`; }
+function saveLocal() { const st = App.state; if (!st) return; st.updated = Date.now(); LS.set(stateKey(st.seat, st.aid), st); LS.set('wc_current', { seat: st.seat, aid: st.aid }); }
+
+function assignmentsFor(cfg, band) {
+  if (cfg.assignments && cfg.assignments.length) return cfg.assignments;
+  return TOPICS.filter(t => t.band === band).map(t => ({ id: t.id, title: t.title, desc: t.desc, bank: t.id }));
+}
+
+function newState(seat, asg, band) {
+  return { v: 1, seat: String(seat), aid: asg.id, bank: asg.bank || (TOPICS.some(t => t.id === asg.id) ? asg.id : ''), title: asg.title, desc: asg.desc || '', band,
+    stage: 1, maxStage: 1,
+    s1: { keywords: '', marks: [], meaning: '', focus: '', comment: null, comments: 0, skipped: false, analysis: null },
+    s2: { genre: '', sub: '', reason: '', comment: null, comments: 0, skipped: false, analysis: null },
+    s3: { key: '', paras: [], comment: null, comments: 0, skipped: false, analysis: null },
+    room: { idx: 0, chats: [], ready: [], paper: [], essayTitle: asg.title, review: null, started: false },
+    counts: { turns: 0, helps: 0, cheats: 0 }, submitted: false, created: Date.now(), updated: Date.now() };
+}
+
+/* ---------- 同步到老師的試算表 ---------- */
+function paperText(st) { return st.room.paper.filter(p => p && p.trim()).map(p => p.trim()).join('\n'); }
+function reviewText(rv) {
+  if (!rv) return '';
+  return `優點：${(rv.good || []).join('；')}\n建議：${(rv.improve || []).map(x => x.where + '：' + x.tip).join('；')}\n提醒：${(rv.words || []).join('；')}\n鼓勵：${rv.cheer || ''}`;
+}
+function summaryOf(st) {
+  const essay = paperText(st);
+  return { seat: st.seat, aid: st.aid, title: st.title, band: st.band, genre: st.s2.genre ? genreLabel(st.s2.genre, st.s2.sub, st.band) : '',
+    progress: st.submitted ? '已繳交' : STAGE_NAMES[st.stage], c1: st.s1.comments > 0, c2: st.s2.comments > 0, c3: st.s3.comments > 0,
+    turns: st.counts.turns, helps: st.counts.helps, cheats: st.counts.cheats, words: countChars(essay), essayTitle: st.room.essayTitle,
+    essay, review: reviewText(st.room.review), status: st.submitted ? '已繳交' : '寫作中' };
+}
+let syncTimer = null;
+function sync(now) {
+  saveLocal();
+  clearTimeout(syncTimer);
+  const run = async () => {
+    const st = App.state; if (!st) return;
+    try { await API.call('save', { summary: summaryOf(st), state: st }); App.syncErr = false; }
+    catch (e) { App.syncErr = true; }
+    const c = $('#syncChip'); if (c) c.classList.toggle('hidden', !App.syncErr);
+  };
+  if (now) return run();
+  syncTimer = setTimeout(run, 4000);
+}
+
+/* ---------- AI 呼叫 ---------- */
+async function askAI(task, data) {
+  const st = App.state;
+  const r = await API.call('ai', { task, seat: st.seat, aid: st.aid, data: Object.assign({ title: st.title, desc: st.desc, band: st.band }, data) });
+  return r.data;
+}
+
+/* ---------- 版面 ---------- */
+function topbar() {
+  const st = App.state, cfg = App.cfg || {};
+  const mode = API.demo ? '<span class="chip demo">示範模式</span>' : `<span class="chip">已連線${cfg.className ? '：' + esc(cfg.className) : ''}</span>`;
+  return `<header class="topbar">
+    <div class="brand">✏️ 寫作引導小教練</div>
+    <div class="top-right">${mode}
+      <span id="syncChip" class="chip warn ${App.syncErr ? '' : 'hidden'}" title="作品還沒存到老師的試算表，會自動重試">⚠ 尚未同步</span>
+      ${st ? `<span class="chip">${esc(st.seat)} 號｜${esc(st.title)}</span><button class="link-btn" data-act="home">換人／換題目</button>` : ''}
+      <a class="link-btn" href="#teacher">老師專區</a>
+    </div></header>`;
+}
+
+function stepper() {
+  const st = App.state;
+  const steps = [1, 2, 3, 4, 5].map(n => {
+    const cls = st.stage === n ? 'now' : (n < st.stage || n <= st.maxStage && n !== st.stage && n < 5 ? 'done' : '');
+    const can = n <= st.maxStage && n !== st.stage && n < 5;
+    return `<button class="step ${cls}" ${can ? `data-act="goto" data-n="${n}"` : 'disabled'}><span class="num">${cls === 'done' ? '✓' : n}</span><span class="label">${STAGE_NAMES[n]}</span></button>`;
+  }).join('');
+  return `<nav class="stepper">${steps}</nav>`;
+}
+
+function render() {
+  const st = App.state;
+  let body;
+  if (!st) body = viewStart();
+  else if (st.stage <= 3) body = viewStage(st.stage);
+  else if (st.stage === 4) body = viewRoom();
+  else body = viewDone();
+  $('#app').innerHTML = topbar() + (st ? stepper() : '') + `<main>${body}</main>`;
+  if (st && st.stage === 4) afterRoomRender();
+}
+
+/* ---------- 開始頁 ---------- */
+function viewStart() {
+  const cfg = App.cfg, pk = App.pick;
+  const fixedBand = cfg.assignments && cfg.assignments.length;
+  const band = fixedBand ? cfg.band : pk.band;
+  const list = assignmentsFor(cfg, band);
+  const seats = Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1)
+    .map(n => `<button class="${String(n) === pk.seat ? 'on' : ''}" data-act="seat" data-v="${n}">${n}</button>`).join('');
+  const topics = list.map(a => `<button class="topic ${a.id === pk.aid ? 'on' : ''}" data-act="topic" data-v="${esc(a.id)}"><b>${esc(a.title)}</b><span>${esc(a.desc || '')}</span></button>`).join('');
+  const saved = pk.seat && pk.aid ? LS.get(stateKey(pk.seat, pk.aid), null) : null;
+  const bandSwitch = fixedBand ? `<p class="muted small">老師出的題目（${BANDS[cfg.band].name}）</p>`
+    : `<div class="band-toggle">${['mid', 'high'].map(b => `<button class="${b === band ? 'on' : ''}" data-act="band" data-v="${b}">${BANDS[b].name}</button>`).join('')}</div>`;
+  return `<section class="start">
+    <div class="card hero">
+      <h1>寫作引導小教練</h1>
+      <p>跟著小教練一步一步想，作文由你自己寫。</p>
+      <ul class="flow-mini">
+        <li><b>① 題目分析</b><span>圈出關鍵詞，想清楚題目要你寫什麼。</span></li>
+        <li><b>② 文體選擇</b><span>決定要用哪一種文章來寫。</span></li>
+        <li><b>③ 文章架構</b><span>規劃每一段要寫什麼。</span></li>
+        <li><b>④ 寫作室</b><span>小教練提問、你回答，一段一段寫進稿紙。</span></li>
+      </ul>
+      <p class="note">每個環節都是：先自己想 → 可以請 AI 看看你的想法（也可以不用）→ 再看 AI 的分析。</p>
+      ${API.demo ? '<p class="note">⚙ 目前是示範模式：AI 回應由內建規則產生，作品只存在這台電腦。</p>' : ''}
+    </div>
+    <div class="card">
+      <h2>1. 選你的座號</h2>
+      <div class="seat-grid">${seats}</div>
+      <h2>2. 選題目</h2>
+      ${bandSwitch}
+      <div class="topic-list">${topics || '<p class="muted">老師還沒出題目喔。</p>'}</div>
+      ${saved ? `<div class="resume">你上次寫到「${STAGE_NAMES[saved.stage]}」，按下開始會接著寫。<button class="link-btn" data-act="restart">從頭開始</button></div>` : ''}
+      <button class="btn big orange" data-act="begin" ${pk.seat && pk.aid ? '' : 'disabled'}>開始寫作 →</button>
+    </div>
+  </section>`;
+}
+
+/* ---------- 三環節 ---------- */
+const STAGE_INFO = {
+  1: { title: '題目分析', lead: '先讀懂題目：找出關鍵詞，想清楚題目要你寫什麼。', code: { mid: '6-Ⅱ-3 學習審題、立意、選材、組織等寫作步驟', high: '6-Ⅲ-3 掌握寫作步驟，寫出表達清楚、段落分明、符合主題的作品' } },
+  2: { title: '文體選擇', lead: '想一想：這個題目用哪一種文章來寫最合適？', code: { mid: '6-Ⅱ-4 書寫記敘、應用、說明事物的作品', high: '6-Ⅲ-5 書寫說明事理、議論的作品' } },
+  3: { title: '文章架構', lead: '動筆之前，先規劃每一段要寫什麼。', code: { mid: '6-Ⅱ-3 學習審題、立意、選材、組織等寫作步驟', high: '6-Ⅲ-3 掌握寫作步驟，寫出表達清楚、段落分明、符合主題的作品' } },
+};
+
+function stageReady(n) {
+  const st = App.state;
+  if (n === 1) return countChars(st.s1.keywords) >= 1 && countChars(st.s1.meaning) >= 4 && countChars(st.s1.focus) >= 4;
+  if (n === 2) return !!st.s2.genre && (st.s2.genre !== 'practical' || !!st.s2.sub) && countChars(st.s2.reason) >= 4;
+  if (n === 3) return st.s3.paras.length > 0 && st.s3.paras.every(p => countChars(p.plan) >= 3);
+  return false;
+}
+
+function viewStage(n) {
+  const st = App.state, info = STAGE_INFO[n];
+  const left = n === 1 ? leftS1() : n === 2 ? leftS2() : leftS3();
+  return `<div class="stage-head"><div><h1>${['', '①', '②', '③'][n]} ${info.title}</h1><p class="muted">${info.lead}</p></div>
+      <span class="code-tag" title="國語文課綱學習表現">課綱 ${esc(info.code[st.band])}</span></div>
+    <div class="stage-grid">
+      <div class="card"><div class="panel-title"><span class="badge">1</span>我自己想</div>${left}</div>
+      <div class="card coach" id="coach">${coachPanel(n)}</div>
+    </div>`;
+}
+
+function leftS1() {
+  const s = App.state.s1, title = App.state.title;
+  const chars = [...title].map((c, i) => /[\s，。、？！：「」（）]/.test(c) ? `<span>${esc(c)}</span>` : `<button class="${s.marks[i] ? 'on' : ''}" data-act="mark" data-i="${i}">${esc(c)}</button>`).join('');
+  return `<div class="topic-box"><div class="muted small">題目（點一下字，可以圈出關鍵詞）</div>
+      <div class="char-pick">${chars}</div><div class="small">${esc(App.state.desc)}</div></div>
+    <div class="q"><label>題目裡最重要的詞是哪些？<span class="help">用「、」隔開，可以自己打</span></label>
+      <input type="text" id="kw" data-bind="s1.keywords" value="${esc(s.keywords)}" placeholder="點上面的字，或自己打"></div>
+    <div class="q"><label>這個題目要我寫什麼？<span class="help">要寫人、一件事、介紹東西，還是說出看法？範圍是什麼？</span></label>
+      <textarea data-bind="s1.meaning" placeholder="用自己的話說說看">${esc(s.meaning)}</textarea></div>
+    <div class="q"><label>我想表達的重點是什麼？<span class="help">寫完以後，想讓讀者知道什麼？</span></label>
+      <textarea data-bind="s1.focus" placeholder="我想讓讀者知道…">${esc(s.focus)}</textarea></div>`;
+}
+
+function leftS2() {
+  const st = App.state, s = st.s2;
+  const cards = Object.keys(GENRES).filter(k => GENRES[k].bands.includes(st.band)).map(k => {
+    const g = GENRES[k];
+    return `<button class="genre ${s.genre === k ? 'on' : ''}" data-act="genre" data-v="${k}"><div class="gn">${g.icon} ${g.name}</div><div class="gk">${g.kid}</div><div class="gu">適合：${g.use}</div></button>`;
+  }).join('');
+  const subs = s.genre === 'practical' ? `<div class="sub-pills">${PRACTICAL_SUBS[st.band].map(x => `<button class="${s.sub === x.key ? 'on' : ''}" data-act="sub" data-v="${x.key}">${x.name}</button>`).join('')}</div>` : '';
+  return `<p class="small muted">你在題目分析寫的重點：${esc(st.s1.focus)}</p>
+    <div class="q"><label>這篇作文要用哪一種文體？</label><div class="genre-grid">${cards}</div>${subs}</div>
+    <div class="q"><label>我為什麼選這個文體？</label><textarea data-bind="s2.reason" placeholder="說說看你的理由">${esc(s.reason)}</textarea></div>`;
+}
+
+function leftS3() {
+  const st = App.state;
+  return `<p class="small muted">文體：<b>${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}</b>。照下面的段落，寫下每一段想寫的內容（寫重點就好，不用寫成完整句子）。</p>` +
+    st.s3.paras.map((p, i) => `<div class="plan-row"><div class="pr"><b>第 ${i + 1} 段・${esc(p.role)}</b><span class="small muted">${esc(p.hint)}</span></div>
+      <textarea data-bind="s3.paras.${i}.plan" placeholder="這一段我想寫…">${esc(p.plan)}</textarea></div>`).join('');
+}
+
+function coachPanel(n) {
+  const st = App.state, s = st['s' + n], ready = stageReady(n);
+  const busyC = App.busy === `s${n}_comment`, busyA = App.busy === `s${n}_analysis`;
+  const sub = (label, state) => `<span class="${state}">${label}</span>`;
+  const subs = `<div class="substeps">${sub('① 自己想', ready ? 'ok' : 'on')}${sub('② AI 看看我的想法（可略過）', s.comment ? 'ok' : s.skipped ? 'skip' : ready ? 'on' : '')}${sub('③ AI 的分析', s.analysis ? 'ok' : (s.comment || s.skipped) ? 'on' : '')}</div>`;
+  let html = `<div class="panel-title"><span class="badge ai">AI</span>小教練</div>${subs}`;
+  if (!ready && !s.analysis) return html + `<div class="wait-box">先在左邊寫好你的想法，<br>小教練就會來幫你看看！</div>`;
+  if (s.comment) html += commentCard(s.comment, n);
+  if (busyC) html += `<div class="ai-card comment"><span class="spinner"></span>小教練正在看你的想法…</div>`;
+  if (!s.comment && !s.skipped && !s.analysis && !busyC) {
+    html += `<div class="choice-box">
+      <button class="btn orange" data-act="comment" data-n="${n}">② 請 AI 看看我的想法</button>
+      <button class="btn plain" data-act="skip" data-n="${n}">不用了，直接看 AI 的分析</button>
+      <p class="note">請 AI 看看你的想法，小教練會先說你哪裡想得好，再給建議。也可以略過，自己對照 AI 的分析。</p></div>`;
+  } else if (s.comment && !s.analysis && !busyA) {
+    html += `<div class="choice-box"><button class="btn orange" data-act="analysis" data-n="${n}">③ 看 AI 的分析</button>
+      ${s.comments < 3 ? `<button class="btn plain" data-act="comment" data-n="${n}" ${ready ? '' : 'disabled'}>我改好了，再請 AI 看一次</button>` : ''}
+      <p class="note">可以先照建議修改左邊的答案，再看 AI 的分析。</p></div>`;
+  }
+  if (busyA) html += `<div class="ai-card analysis"><span class="spinner"></span>小教練正在分析…</div>`;
+  if (s.analysis) {
+    html += analysisCard(n, s.analysis);
+    html += `<div class="next-bar"><span class="note">對照一下，想修改就直接改左邊的答案。</span>
+      <button class="btn big" data-act="next" ${ready ? '' : 'disabled'}>下一步：${STAGE_NAMES[n + 1]} →</button></div>`;
+  }
+  return html;
+}
+
+function commentCard(c, n) {
+  return `<div class="ai-card comment"><h4>② 小教練看了你的想法</h4><div>👍 ${esc(c.good)}</div>
+    ${(c.tips || []).length ? `<ul class="tips">${c.tips.map(t => `<li>💡 ${esc(t)}</li>`).join('')}</ul>` : ''}</div>`;
+}
+
+function analysisCard(n, a) {
+  let inner = '';
+  if (n === 1) {
+    inner = `<div class="kv"><b>關鍵詞</b>${(a.keywords || []).map(k => `<span class="kw">${esc(k)}</span>`).join('')}</div>
+      <div class="kv"><b>題目要你寫</b>${esc(a.meaning)}</div><div class="kv"><b>範圍</b>${esc(a.scope)}</div>
+      <div class="kv"><b>可以寫的方向</b><ul>${(a.directions || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
+      <div class="kv"><b>⚠ 小心離題</b>${esc(a.watch)}</div>`;
+  } else if (n === 2) {
+    inner = `<div class="kv"><b>最適合</b><span class="kw">${esc(a.best)}</span> ${esc(a.reason)}</div>
+      ${(a.others || []).length ? `<div class="kv"><b>其他文體</b><ul>${a.others.map(o => `<li><b>${esc(o.genre)}</b>：${esc(o.note)}</li>`).join('')}</ul></div>` : ''}
+      <div class="kv"><b>你的選擇</b>${esc(a.about)}</div>`;
+  } else {
+    inner = `<ol>${(a.paras || []).map(p => `<li><b>${esc(p.role)}</b>：${esc(p.hint)}</li>`).join('')}</ol><div class="kv">${esc(a.overall)}</div>`;
+  }
+  return `<div class="ai-card analysis"><h4>③ 小教練的分析</h4>${inner}</div>`;
+}
+
+function stagePayload(n) {
+  const st = App.state;
+  const base = { keywords: st.s1.keywords, meaning: st.s1.meaning, focus: st.s1.focus };
+  if (n === 1) return base;
+  const options = Object.keys(GENRES).filter(k => GENRES[k].bands.includes(st.band)).map(k => k === 'practical'
+    ? `應用文（${PRACTICAL_SUBS[st.band].map(x => x.name).join('、')}）` : GENRES[k].name).join('、');
+  const g = { genre: st.s2.genre, sub: st.s2.sub, genreLabel: genreLabel(st.s2.genre, st.s2.sub, st.band), reason: st.s2.reason, options };
+  if (n === 2) return Object.assign(base, g);
+  return Object.assign(base, g, { plan: st.s3.paras.map((p, i) => `第${i + 1}段（${p.role}）：${p.plan}`).join('\n') });
+}
+
+async function runStageAI(n, kind) {
+  const st = App.state, s = st['s' + n], task = `s${n}_${kind}`;
+  if (App.busy) return;
+  App.busy = task; refreshCoach(n);
+  try {
+    const data = await askAI(task, stagePayload(n));
+    if (kind === 'comment') { s.comment = data; s.comments++; } else { s.analysis = data; }
+    sync();
+  } catch (e) { toast('⚠ ' + e.message, 4000); }
+  App.busy = '';
+  refreshCoach(n);
+}
+
+function refreshCoach(n) { const c = $('#coach'); if (c) c.innerHTML = coachPanel(n); }
+
+function enterStage(n) {
+  const st = App.state;
+  if (n === 3) {
+    const key = structureKey(st.s2.genre, st.s2.sub);
+    if (st.s3.key !== key) {
+      if (st.room.started && !confirm('你換了文體，段落架構會重新規劃，寫作室的對話和稿紙會清空。確定嗎？')) return;
+      st.s3 = { key, paras: STRUCTURES[key].map(p => ({ role: p.role, hint: p.hint, plan: '' })), comment: null, comments: 0, skipped: false, analysis: null };
+      st.room = { idx: 0, chats: [], ready: [], paper: [], essayTitle: st.room.essayTitle || st.title, review: null, started: false };
+    }
+  }
+  st.stage = n; st.maxStage = Math.max(st.maxStage, n);
+  sync(true); render(); window.scrollTo(0, 0);
+}
+
+/* ---------- 寫作室 ---------- */
+function paras() { return App.state.s3.paras; }
+function chatOf(i) { const r = App.state.room; while (r.chats.length <= i) r.chats.push([]); return r.chats[i]; }
+
+function viewRoom() {
+  const st = App.state, r = st.room, P = paras(), total = P.length, done = r.idx >= total;
+  const words = countChars(r.paper.join('')), goal = BANDS[st.band].goal, pct = Math.min(100, Math.round(words / goal * 100));
+  const canRedo = i => !r.redo && !App.busy && i !== r.idx && countChars(r.paper[i]) > 0;
+  const dots = P.map((p, i) => canRedo(i) ? `<button class="done" data-act="reopen" data-i="${i}" title="回到這一段，再多加一些細節">${i + 1}. ${esc(p.role)} 🔁</button>`
+    : `<span class="${i === r.idx ? 'now' : countChars(r.paper[i]) ? 'done' : ''}">${i + 1}. ${esc(p.role)}</span>`).join('');
+  const allFilled = P.every((_, i) => countChars(r.paper[i]) > 0);
+  return `<div class="room-tabs"><button class="${App.pane === 'chat' ? 'on' : ''}" data-act="pane" data-v="chat">💬 寫作室</button>
+      <button class="${App.pane === 'paper' ? 'on' : ''}" data-act="pane" data-v="paper">📝 稿紙 ${words} 字</button></div>
+    <section class="room show-${App.pane}">
+      <div class="pane chat-pane">
+        <div class="pane-head"><h2>💬 寫作室</h2><span class="small muted">${done ? '全部段落都完成了！點上面的段落可以回去加細節' : r.redo ? `正在擴寫第 ${r.idx + 1} 段：${esc(P[r.idx].role)}` : `正在寫第 ${r.idx + 1}／${total} 段：${esc(P[r.idx].role)}`}</span></div>
+        <div class="para-dots">${dots}</div>
+        <div class="chat-stream" id="chatStream">${chatHTML()}</div>
+        <div id="composerBox">${composerHTML()}</div>
+        <div class="chat-input">
+          <button class="btn plain sm" data-act="hint" ${done || App.busy ? 'disabled' : ''} title="想不出來時按這裡">💡 提示</button>
+          <textarea id="msgInput" placeholder="${done ? '段落都寫完了，到稿紙讀一遍吧' : '回答小教練的問題，按 Enter 送出'}" ${done ? 'disabled' : ''}></textarea>
+          <button class="btn" data-act="send" ${done || App.busy ? 'disabled' : ''}>送出</button>
+        </div>
+      </div>
+      <div class="pane paper-pane">
+        <div class="pane-head"><h2>📝 我的稿紙</h2>
+          <div class="wc"><span id="wcText">${words} / ${goal} 字</span><div class="wc-track"><div class="wc-bar ${pct >= 100 ? 'full' : ''}" id="wcBar" style="width:${pct}%"></div></div></div></div>
+        <div class="paper-body">
+          <input type="text" class="essay-title" data-bind="room.essayTitle" value="${esc(r.essayTitle)}" aria-label="作文題目">
+          ${P.map((p, i) => `<div class="para-box"><label>第 ${i + 1} 段・${esc(p.role)}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
+            <textarea class="paper-text" data-bind="room.paper.${i}" data-paper="${i}" placeholder="${i < r.idx ? '' : '在寫作室聊完這一段，整理好就會出現在這裡。也可以直接在這裡寫。'}">${esc(r.paper[i] || '')}</textarea></div>`).join('')}
+        </div>
+        ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
+        <div class="paper-foot">
+          <button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>AI 老師看作文中…' : '🌟 請 AI 老師看作文'}</button>
+          <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>📤 繳交給老師</button>
+          <button class="btn plain" data-act="download" ${words ? '' : 'disabled'}>💾 下載</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+function chatHTML() {
+  const st = App.state, r = st.room, P = paras();
+  let html = '';
+  r.chats.forEach((list, i) => {
+    if (!list.length) return;
+    html += `<div class="divider"><span>── 第 ${i + 1} 段・${esc(P[i] ? P[i].role : '')} ──</span></div>`;
+    list.forEach(m => {
+      if (m.who === 'ai') html += `<div class="msg ai"><span class="who">🤖 小教練</span>${esc(m.text)}${m.focus ? `<br><span class="focus">擴寫重點：${esc(m.focus)}</span>` : ''}</div>`;
+      else if (m.who === 'me') html += `<div class="msg me">${esc(m.text)}</div>`;
+      else if (m.who === 'warn') html += `<div class="msg warn">${esc(m.text)}</div>`;
+      else html += `<div class="msg sys">${esc(m.text)}</div>`;
+    });
+  });
+  if (App.busy === 'room_turn') html += `<div class="msg ai"><span class="spinner"></span>小教練想一想…</div>`;
+  return html;
+}
+
+function composeDraft(i) {
+  const r = App.state.room, redo = r.redo && r.redo.i === i;
+  const mine = chatOf(i).slice(redo ? r.redo.from : 0).filter(m => m.who === 'me' && !m.cheat && !m.hint).map(m => {
+    const t = m.text.trim(); return /[。！？」…]$/.test(t) ? t : t + '。';
+  }).join('');
+  return redo ? (r.paper[i] || '') + mine : mine;
+}
+
+function composerHTML() {
+  const r = App.state.room, i = r.idx;
+  if (i >= paras().length || !r.ready[i]) return '';
+  if (!App.editingCompose) return `<div class="composer"><p>✨ 小教練覺得這一段的材料夠了！</p>
+      <div class="btn-row"><button class="btn orange sm" data-act="compose">整理成一段，送到稿紙</button><span class="note">也可以繼續回答，多加一點細節。</span></div></div>`;
+  return `<div class="composer"><p>✏️ ${r.redo ? '這是稿紙上原本的段落，加上你剛剛補充的話。' : '這是你剛剛說的話。'}把它整理成通順的一段：可以調整順序、加字、刪字。</p>
+    <textarea id="composeText">${esc(composeDraft(i))}</textarea>
+    <div class="btn-row" style="margin-top:8px"><button class="btn orange sm" data-act="toPaper">送到稿紙 →</button><button class="btn plain sm" data-act="composeCancel">再聊一下</button></div></div>`;
+}
+
+function reviewHTML(rv) {
+  return `<div class="ai-card analysis"><h4>🌟 AI 老師的回饋</h4>
+    <div class="kv"><b>寫得好</b><ul>${(rv.good || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
+    <div class="kv"><b>可以再改</b><ul>${(rv.improve || []).map(x => `<li><b>${esc(x.where)}</b>：${esc(x.tip)}</li>`).join('')}</ul></div>
+    ${(rv.words || []).length ? `<div class="kv"><b>小提醒</b><ul>${rv.words.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+    <div>💪 ${esc(rv.cheer)}</div></div>`;
+}
+
+function afterRoomRender() {
+  const s = $('#chatStream'); if (s) s.scrollTop = s.scrollHeight;
+  const r = App.state.room;
+  if (!r.started && !App.busy) { r.started = true; openParagraph(); }
+}
+
+function refreshChat() {
+  const s = $('#chatStream'); if (s) { s.innerHTML = chatHTML(); s.scrollTop = s.scrollHeight; }
+  const c = $('#composerBox'); if (c) c.innerHTML = composerHTML();
+  const st = App.state, done = st.room.idx >= paras().length;
+  document.querySelectorAll('[data-act="send"],[data-act="hint"]').forEach(b => { b.disabled = !!App.busy || done; });
+}
+
+function roomPayload(latest) {
+  const st = App.state, r = st.room, i = r.idx, p = paras()[i];
+  const redo = !!(r.redo && r.redo.i === i);
+  const hist = chatOf(i).slice(redo ? r.redo.from : 0).filter(m => m.who === 'ai' || (m.who === 'me' && !m.cheat)).map(m => (m.who === 'ai' ? '小教練：' : '學生：') + m.text);
+  if (latest && hist.length && hist[hist.length - 1] === '學生：' + latest) hist.pop();
+  return { genreLabel: genreLabel(st.s2.genre, st.s2.sub, st.band), idx: i, total: paras().length, role: p.role, hint: p.hint, plan: p.plan,
+    prev: r.paper.slice(0, i).map((t, k) => `第${k + 1}段：${t}`).join('\n'), history: hist.join('\n'), latest: latest || '',
+    redo, current: redo ? (r.paper[i] || '') : '' };
+}
+
+async function openParagraph() {
+  const st = App.state, r = st.room;
+  if (r.idx >= paras().length) return;
+  App.busy = 'room_turn'; refreshChat();
+  try {
+    const d = await askAI('room_turn', roomPayload(''));
+    chatOf(r.idx).push({ who: 'ai', text: d.reply, focus: '' });
+  } catch (e) {
+    chatOf(r.idx).push({ who: 'warn', text: '小教練暫時連不上：' + e.message + '。你可以先在稿紙上寫，或等一下按「💡 提示」再試。' });
+  }
+  App.busy = ''; sync(); refreshChat();
+}
+
+async function sendMsg(isHint) {
+  const st = App.state, r = st.room, i = r.idx;
+  if (App.busy || i >= paras().length) return;
+  const box = $('#msgInput');
+  const text = isHint ? '' : box.value.trim();
+  if (!isHint && !text) return;
+  if (!isHint) box.value = '';
+  const list = chatOf(i);
+  if (!isHint && CHEAT_WORDS.some(w => text.includes(w))) {
+    list.push({ who: 'me', text, cheat: true });
+    list.push({ who: 'warn', text: '小教練不能幫你寫喔！作文要用你自己的話寫，老師才看得到你的想法。我問你問題，你回答，一句一句就能寫出來 😊' });
+    st.counts.cheats++; sync(); refreshChat(); return;
+  }
+  if (isHint) { list.push({ who: 'me', text: '💡 我想不出來，給我提示', hint: true }); st.counts.helps++; }
+  else { list.push({ who: 'me', text }); st.counts.turns++; }
+  App.busy = 'room_turn'; refreshChat();
+  try {
+    const d = await askAI('room_turn', roomPayload(isHint ? '（學生按了「給我提示」，請換一個更簡單、可以用選擇回答的問題）' : text));
+    list.push({ who: 'ai', text: d.reply, focus: d.focus || '' });
+    if (d.ready) r.ready[i] = true;
+  } catch (e) { list.push({ who: 'warn', text: '小教練暫時連不上：' + e.message }); }
+  App.busy = ''; sync(); refreshChat();
+  const b = $('#msgInput'); if (b && window.innerWidth > 960) b.focus();
+}
+
+async function toPaper() {
+  const st = App.state, r = st.room, i = r.idx;
+  const text = ($('#composeText') || {}).value || '';
+  if (countChars(text) < 5) return toast('這一段還太短，再整理一下吧！');
+  App.editingCompose = false;
+  if (r.redo && r.redo.i === i) {
+    r.paper[i] = text.trim(); r.ready[i] = true;
+    chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經更新到稿紙！` });
+    r.idx = r.redo.back; r.redo = null;
+    if (window.innerWidth <= 960) App.pane = 'paper';
+    sync(true); render(); return;
+  }
+  r.paper[i] = text.trim();
+  chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經送到稿紙！` });
+  r.idx++;
+  if (r.idx >= paras().length) {
+    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，修改後按「請 AI 老師看作文」。' });
+    if (window.innerWidth <= 960) App.pane = 'paper';
+    sync(true); render();
+  } else {
+    sync(); render();
+    openParagraph();
+  }
+}
+
+async function runReview() {
+  const st = App.state, r = st.room;
+  if (App.busy) return;
+  App.busy = 'review'; render();
+  try {
+    const essay = paperText(st);
+    r.review = await askAI('review', { genreLabel: genreLabel(st.s2.genre, st.s2.sub, st.band), essayTitle: r.essayTitle, essay, words: countChars(essay) });
+    sync(true);
+  } catch (e) { toast('⚠ ' + e.message, 4000); }
+  App.busy = ''; render();
+}
+
+function updateWordCount() {
+  const st = App.state, words = countChars(st.room.paper.join('')), goal = BANDS[st.band].goal, pct = Math.min(100, Math.round(words / goal * 100));
+  const t = $('#wcText'); if (t) t.textContent = `${words} / ${goal} 字`;
+  const b = $('#wcBar'); if (b) { b.style.width = pct + '%'; b.classList.toggle('full', pct >= 100); }
+  const allFilled = paras().every((_, i) => countChars(st.room.paper[i]) > 0);
+  document.querySelectorAll('[data-act="review"],[data-act="submit"]').forEach(x => { x.disabled = !allFilled || !!App.busy; });
+  const d = $('[data-act="download"]'); if (d) d.disabled = !words;
+}
+
+function downloadEssay() {
+  const st = App.state;
+  const body = `${st.room.essayTitle}\n\n` + st.room.paper.filter(Boolean).map(p => '　　' + p.trim()).join('\n') + `\n\n（${st.seat} 號｜${genreLabel(st.s2.genre, st.s2.sub, st.band)}｜${countChars(st.room.paper.join(''))} 字）\n`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + body], { type: 'text/plain;charset=utf-8' }));
+  a.download = `${st.seat}號_${st.room.essayTitle || '作文'}.txt`; a.click();
+}
+
+/* ---------- 完成頁 ---------- */
+function viewDone() {
+  const st = App.state, r = st.room, words = countChars(r.paper.join(''));
+  const used = n => st['s' + n].comments > 0 ? `有（${st['s' + n].comments} 次）` : '略過';
+  return `<div class="done-grid">
+    <div class="card"><h1>🎉 作文已經繳交給老師了！</h1>
+      <p class="muted">${API.demo ? '（示範模式：作品存在這台電腦的老師專區）' : '老師可以在老師專區看到你的作文和寫作過程。'}</p>
+      <div class="stat-row"><div class="stat"><b>${words}</b><span>字數</span></div><div class="stat"><b>${paras().length}</b><span>段落</span></div>
+        <div class="stat"><b>${st.counts.turns}</b><span>回答小教練</span></div><div class="stat"><b>${st.counts.helps}</b><span>用了提示</span></div></div>
+      <p class="small">請 AI 看看我的想法：題目分析 ${used(1)}、文體選擇 ${used(2)}、文章架構 ${used(3)}</p>
+      ${r.review ? reviewHTML(r.review) : ''}
+      <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">← 回稿紙修改</button><button class="btn plain" data-act="download">💾 下載作文</button><button class="btn plain" data-act="home">換下一位同學</button></div>
+    </div>
+    <div class="card"><div class="essay-title">${esc(r.essayTitle)}</div><div class="essay-view">${r.paper.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div></div>
+  </div>`;
+}
+
+/* ---------- 事件 ---------- */
+function setPath(obj, path, val) {
+  const ks = path.split('.'); let o = obj;
+  for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+  o[ks[ks.length - 1]] = val;
+}
+
+const ACTIONS = {
+  seat: a => { App.pick.seat = a.dataset.v; render(); },
+  band: a => { App.pick.band = a.dataset.v; App.pick.aid = ''; render(); },
+  topic: a => { App.pick.aid = a.dataset.v; render(); },
+  restart: () => { if (confirm('確定要從頭開始嗎？上次寫的內容會清掉。')) { LS.del(stateKey(App.pick.seat, App.pick.aid)); render(); } },
+  begin: () => {
+    const pk = App.pick, cfg = App.cfg;
+    const band = cfg.assignments && cfg.assignments.length ? cfg.band : pk.band;
+    const asg = assignmentsFor(cfg, band).find(a => a.id === pk.aid);
+    if (!pk.seat || !asg) return;
+    App.state = LS.get(stateKey(pk.seat, asg.id), null) || newState(pk.seat, asg, band);
+    App.pane = 'chat'; App.editingCompose = false;
+    if (App.state.stage === 4) App.state.room.started = App.state.room.chats.some(c => c.length) || App.state.room.started;
+    sync(true); render(); window.scrollTo(0, 0);
+  },
+  home: () => { saveLocal(); App.state = null; LS.del('wc_current'); App.pick.aid = ''; render(); },
+  goto: a => { const n = +a.dataset.n; if (n === 4 && App.state.stage === 5) { App.state.stage = 4; render(); return; } enterStage(n); },
+  mark: a => {
+    const s = App.state.s1, i = +a.dataset.i; s.marks[i] = !s.marks[i];
+    const chars = [...App.state.title]; const words = []; let cur = '';
+    chars.forEach((c, k) => { if (s.marks[k]) cur += c; else if (cur) { words.push(cur); cur = ''; } });
+    if (cur) words.push(cur);
+    s.keywords = words.join('、');
+    a.classList.toggle('on', !!s.marks[i]); $('#kw').value = s.keywords; afterInput();
+  },
+  genre: a => { const s = App.state.s2; s.genre = a.dataset.v; if (s.genre !== 'practical') s.sub = ''; render(); afterInput(); },
+  sub: a => { App.state.s2.sub = a.dataset.v; render(); afterInput(); },
+  comment: a => runStageAI(+a.dataset.n, 'comment'),
+  analysis: a => runStageAI(+a.dataset.n, 'analysis'),
+  skip: a => { App.state['s' + a.dataset.n].skipped = true; runStageAI(+a.dataset.n, 'analysis'); },
+  next: () => enterStage(App.state.stage + 1),
+  send: () => sendMsg(false),
+  hint: () => sendMsg(true),
+  compose: () => { App.editingCompose = true; refreshChat(); const t = $('#composeText'); if (t) t.focus(); },
+  composeCancel: () => { App.editingCompose = false; refreshChat(); },
+  toPaper: () => toPaper(),
+  pane: a => { App.pane = a.dataset.v; render(); },
+  reopen: a => {
+    const r = App.state.room, i = +a.dataset.i;
+    if (App.busy || r.redo || !countChars(r.paper[i])) return;
+    r.redo = { i, back: r.idx, from: chatOf(i).length };
+    r.idx = i; r.ready[i] = false; App.editingCompose = false; App.pane = 'chat';
+    chatOf(i).push({ who: 'sys', text: `🔁 回到第 ${i + 1} 段，再多加一些細節吧！` });
+    render(); openParagraph();
+  },
+  review: () => runReview(),
+  submit: () => {
+    if (!confirm('確定要繳交給老師嗎？繳交後還是可以回來修改。')) return;
+    const st = App.state; st.submitted = true; st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
+  },
+  download: () => downloadEssay(),
+};
+
+function afterInput() {
+  const st = App.state; if (!st) return;
+  if (st.stage <= 3) {
+    // 只更新右側面板，不重畫左側（避免輸入時游標跳走）
+    const was = $('#coach') && $('#coach').dataset.ready;
+    const now = String(stageReady(st.stage));
+    if (was !== now || !$('#coach').dataset.ready) { refreshCoach(st.stage); $('#coach').dataset.ready = now; }
+    const nb = $('[data-act="next"]'); if (nb) nb.disabled = !stageReady(st.stage);
+  }
+  if (st.stage === 4) updateWordCount();
+  sync();
+}
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]');
+  if (!a || a.disabled) return;
+  const f = ACTIONS[a.dataset.act] || Teacher.actions[a.dataset.act];
+  if (f) { e.preventDefault(); f(a, e); }
+});
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset.bind && App.state) { setPath(App.state, el.dataset.bind, el.value); afterInput(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'msgInput' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(false); }
+});
+
+/* ======================================================================
+   老師專區
+   ====================================================================== */
+const Teacher = {
+  pin: sessionStorage.getItem('wc_pin') || '', authed: false, rows: [], cfg: null, sheetUrl: '', loading: false,
+
+  async show() {
+    $('#app').innerHTML = `<header class="topbar"><div class="brand">✏️ 寫作引導小教練｜老師專區</div><div class="top-right"><a class="link-btn" href="#" data-act="tBack">← 回學生畫面</a></div></header><main class="teacher" id="tmain"><div class="boot">載入中…</div></main>`;
+    if (API.demo || this.pin) await this.login(true);
+    else this.draw();
+  },
+
+  async login(silent) {
+    try {
+      const r = await API.call('t_login', { pin: this.pin });
+      this.authed = true; this.sheetUrl = r.sheetUrl || ''; sessionStorage.setItem('wc_pin', this.pin);
+      const c = await API.call('config'); this.cfg = c.config;
+      await this.load(true);
+    } catch (e) {
+      this.authed = false; if (!silent) toast('⚠ ' + e.message, 4000);
+      sessionStorage.removeItem('wc_pin');
+    }
+    this.draw();
+  },
+
+  async load(quiet) {
+    try { const r = await API.call('t_list', { pin: this.pin }); this.rows = r.rows || []; }
+    catch (e) { if (!quiet) toast('⚠ ' + e.message, 4000); }
+  },
+
+  draw() {
+    const m = $('#tmain'); if (!m) return;
+    const studentLink = API.url ? `${location.origin}${location.pathname}?api=${encodeURIComponent(API.url)}` : '';
+    let html = `<div class="card"><h1>老師專區</h1>
+      ${API.demo ? `<p>目前是 <b>示範模式</b>：AI 回應由內建規則產生，學生作品只存在這台電腦。要讓全班使用真的 AI 並收回作文，請先依「部署說明」建立 Apps Script 後端，再把網址貼在下面。</p>`
+        : `<p>已連線到後端。學生用下面的連結打開，就會連到你的試算表與 AI。</p>`}
+      <div class="form-row"><span>後端網址</span><div class="copy-box"><input type="url" id="apiUrl" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(API.url)}">
+        <button class="btn sm" data-act="tConnect">${API.demo ? '連線' : '更新'}</button>${API.demo ? '' : '<button class="btn plain sm" data-act="tDisconnect">改回示範</button>'}</div></div>
+      ${studentLink ? `<div class="form-row"><span>學生連結</span><div class="copy-box"><input type="text" readonly id="stuLink" value="${esc(studentLink)}"><button class="btn ghost sm" data-act="tCopy">複製</button></div></div>` : ''}
+    </div>`;
+    if (!API.demo && !this.authed) {
+      html += `<div class="card"><h2>輸入教師密碼</h2><p class="muted small">在試算表選單「寫作教練 → 設定教師密碼」設定的那一組。</p>
+        <div class="copy-box"><input type="password" id="pinInput" placeholder="教師密碼"><button class="btn" data-act="tLogin">進入</button></div></div>`;
+      m.innerHTML = html; return;
+    }
+    html += `<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${this.tableCard()}`;
+    m.innerHTML = html;
+  },
+
+  cfgCard() {
+    const c = this.cfg || { className: '', band: 'mid', seats: 30, assignments: [] };
+    const bank = TOPICS.filter(t => t.band === c.band && !c.assignments.some(a => a.id === t.id));
+    return `<div class="card"><h2>班級與題目設定</h2>
+      <div class="form-row"><span>班級名稱</span><input type="text" id="cfName" value="${esc(c.className)}" placeholder="例如：四年忠班"></div>
+      <div class="form-row"><span>年段</span><select id="cfBand"><option value="mid" ${c.band === 'mid' ? 'selected' : ''}>中年級（三、四年級）</option><option value="high" ${c.band === 'high' ? 'selected' : ''}>高年級（五、六年級）</option></select></div>
+      <div class="form-row"><span>座號人數</span><input type="number" id="cfSeats" min="1" max="40" value="${c.seats}"></div>
+      <h3>指派的題目</h3>
+      ${c.assignments.length ? c.assignments.map((a, i) => `<div class="asg"><div><b>${esc(a.title)}</b><div class="small muted">${esc(a.desc)}</div></div><button class="btn plain sm" data-act="tDelAsg" data-i="${i}">移除</button></div>`).join('')
+        : '<p class="muted small">還沒指派題目：學生會看到內建題庫裡這個年段的題目。</p>'}
+      <div class="form-row"><span>從題庫加入</span><div class="copy-box"><select id="cfBank">${bank.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select><button class="btn ghost sm" data-act="tAddBank" ${bank.length ? '' : 'disabled'}>加入</button></div></div>
+      <div class="form-row"><span>自己出題</span><input type="text" id="cfTitle" placeholder="題目"></div>
+      <div class="form-row"><span></span><input type="text" id="cfDesc" placeholder="題目說明（選填）"></div>
+      <div class="btn-row"><button class="btn ghost sm" data-act="tAddOwn">加入自訂題目</button><button class="btn" data-act="tSaveCfg">儲存設定</button></div>
+      <p class="note">自訂題目一樣可以用 AI 分析；示範模式沒有 AI，自訂題目的分析會比較簡單。</p></div>`;
+  },
+
+  kpiCard() {
+    const R = this.rows, n = R.length;
+    const sub = R.filter(r => r.status === '已繳交').length;
+    const avg = n ? Math.round(R.reduce((a, r) => a + (+r.words || 0), 0) / n) : 0;
+    const pct = k => n ? Math.round(R.filter(r => r[k] === true || r[k] === '是').length / n * 100) + '%' : '—';
+    return `<div class="card"><h2>全班概況</h2>
+      <div class="kpis"><div class="kpi"><b>${n}</b><span>已開始寫的人數</span></div><div class="kpi"><b>${sub}</b><span>已繳交</span></div>
+        <div class="kpi"><b>${avg}</b><span>平均字數</span></div><div class="kpi"><b>${R.reduce((a, r) => a + (+r.cheats || 0), 0)}</b><span>代寫攔截次數</span></div></div>
+      <h3>選擇「請 AI 看看我的想法」的比例</h3>
+      <div class="kpis"><div class="kpi"><b>${pct('c1')}</b><span>題目分析</span></div><div class="kpi"><b>${pct('c2')}</b><span>文體選擇</span></div><div class="kpi"><b>${pct('c3')}</b><span>文章架構</span></div></div>
+      <div class="btn-row"><button class="btn ghost sm" data-act="tRefresh">↻ 重新整理</button>${this.sheetUrl ? `<a class="btn plain sm" href="${esc(this.sheetUrl)}" target="_blank" rel="noopener">開啟試算表</a>` : ''}</div></div>`;
+  },
+
+  tableCard() {
+    const R = this.rows.slice().sort((a, b) => (+a.seat) - (+b.seat) || String(a.aid).localeCompare(String(b.aid)));
+    const yn = v => (v === true || v === '是') ? '<td class="ok">✓</td>' : '<td class="no">略過</td>';
+    return `<div class="card"><h2>全班寫作進度</h2><div class="tbl-wrap"><table>
+      <thead><tr><th>座號</th><th>題目</th><th>文體</th><th>進度</th><th>題目分析<br>請AI評論</th><th>文體選擇<br>請AI評論</th><th>文章架構<br>請AI評論</th><th>回答次數</th><th>提示</th><th>攔截</th><th>字數</th><th>狀態</th><th>更新</th><th></th></tr></thead>
+      <tbody>${R.length ? R.map((r, i) => `<tr><td>${esc(r.seat)}</td><td>${esc(r.title)}</td><td>${esc(r.genre)}</td><td>${esc(r.progress)}</td>${yn(r.c1)}${yn(r.c2)}${yn(r.c3)}
+        <td>${esc(r.turns)}</td><td>${esc(r.helps)}</td><td>${esc(r.cheats)}</td><td>${esc(r.words)}</td><td><span class="st-pill ${r.status === '已繳交' ? 'done' : ''}">${esc(r.status)}</span></td><td class="small">${esc(r.updated)}</td>
+        <td><button class="btn ghost sm" data-act="tView" data-k="${esc(r.seat + '|' + r.aid)}">查看</button></td></tr>`).join('')
+        : '<tr><td colspan="14" class="muted">還沒有學生開始寫。</td></tr>'}</tbody></table></div></div>`;
+  },
+
+  detail(row) {
+    let st = null; try { st = typeof row.state === 'string' ? JSON.parse(row.state) : row.state; } catch (e) { st = null; }
+    const sec = (title, mine, s, n) => `<h3>${title}</h3><div class="small">${mine}</div>
+      ${s && s.comment ? `<div class="ai-card comment"><b>AI 評論</b>：${esc(s.comment.good)}<ul>${(s.comment.tips || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : `<p class="small muted">${s && s.skipped ? '學生選擇略過 AI 評論' : '沒有請 AI 評論'}</p>`}${s && s.analysis ? analysisCard(n, s.analysis) : ''}`;
+    let html = `<div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${esc(row.title)}</h2><button class="btn plain sm" data-act="tClose">關閉</button></div>`;
+    if (st) {
+      html += sec('① 題目分析', `關鍵詞：${esc(st.s1.keywords)}<br>要寫什麼：${esc(st.s1.meaning)}<br>重點：${esc(st.s1.focus)}`, st.s1, 1);
+      html += sec('② 文體選擇', `文體：${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}<br>理由：${esc(st.s2.reason)}`, st.s2, 2);
+      html += sec('③ 文章架構', st.s3.paras.map((p, i) => `第 ${i + 1} 段（${esc(p.role)}）：${esc(p.plan)}`).join('<br>'), st.s3, 3);
+      html += `<h3>④ 寫作室對話</h3><div class="chat-stream" style="max-height:340px;border:1px solid var(--line);border-radius:12px">${(st.room.chats || []).map((list, i) => list.length ? `<div class="divider"><span>第 ${i + 1} 段</span></div>` + list.map(m => `<div class="msg ${m.who === 'me' ? 'me' : m.who === 'ai' ? 'ai' : m.who === 'warn' ? 'warn' : 'sys'}">${esc(m.text)}</div>`).join('') : '').join('')}</div>`;
+    }
+    html += `<h3>作文</h3><div class="essay-title">${esc(row.essayTitle)}</div><div class="essay-view">${String(row.essay || '').split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('') || '<p class="muted">還沒寫進稿紙。</p>'}</div>`;
+    if (row.review) html += `<h3>AI 回饋</h3><div class="small">${nl2br(row.review)}</div>`;
+    const md = $('#modal'); md.innerHTML = `<div class="modal-box">${html}</div>`; md.hidden = false;
+  },
+
+  actions: {
+    tBack: () => { App.cfg = null; location.hash = ''; },
+    tConnect: async () => {
+      const u = $('#apiUrl').value.trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) return toast('請貼上 Apps Script 網頁應用程式的網址（…/exec 結尾）', 4000);
+      try {
+        const r = await API.post(u, { action: 'config' });
+        if (r.app !== 'writing-coach') throw new Error('這個網址不是寫作引導小教練的後端');
+        LS.set('wc_api', u); API.url = u; API.demo = false; Teacher.authed = false;
+        toast(r.aiReady ? '✅ 連線成功' : '✅ 連線成功，但還沒設定 AI 金鑰（請在試算表選單設定）', 4000);
+        Teacher.draw();
+      } catch (e) { toast('⚠ ' + e.message, 4000); }
+    },
+    tDisconnect: () => { if (!confirm('改回示範模式？這台電腦會停止連到後端。')) return; LS.del('wc_api'); API.url = ''; API.demo = true; Teacher.show(); },
+    tCopy: () => { const i = $('#stuLink'); i.select(); navigator.clipboard.writeText(i.value).then(() => toast('已複製學生連結')); },
+    tLogin: () => { Teacher.pin = $('#pinInput').value.trim(); Teacher.login(false); },
+    tRefresh: async () => { await Teacher.load(false); Teacher.draw(); toast('已更新'); },
+    tAddBank: () => { const id = $('#cfBank').value, t = TOPICS.find(x => x.id === id); if (!t) return; Teacher.readCfg(); Teacher.cfg.assignments.push({ id: t.id, title: t.title, desc: t.desc, bank: t.id }); Teacher.draw(); },
+    tAddOwn: () => {
+      const title = $('#cfTitle').value.trim(); if (!title) return toast('請輸入題目');
+      Teacher.readCfg(); Teacher.cfg.assignments.push({ id: 'c' + Date.now().toString(36), title, desc: $('#cfDesc').value.trim(), bank: '' }); Teacher.draw();
+    },
+    tDelAsg: a => { Teacher.readCfg(); Teacher.cfg.assignments.splice(+a.dataset.i, 1); Teacher.draw(); },
+    tSaveCfg: async () => {
+      Teacher.readCfg();
+      try { const r = await API.call('t_setconfig', { pin: Teacher.pin, config: Teacher.cfg }); Teacher.cfg = r.config; App.cfg = r.config; toast('✅ 設定已儲存'); Teacher.draw(); }
+      catch (e) { toast('⚠ ' + e.message, 4000); }
+    },
+    tView: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) Teacher.detail(r); },
+    tClose: () => { $('#modal').hidden = true; },
+  },
+
+  readCfg() {
+    const c = this.cfg || { assignments: [] };
+    const band = $('#cfBand') ? $('#cfBand').value : c.band;
+    if (band !== c.band) c.assignments = c.assignments.filter(a => !a.bank || TOPICS.find(t => t.id === a.bank).band === band);
+    this.cfg = { className: $('#cfName') ? $('#cfName').value.trim() : c.className, band, seats: $('#cfSeats') ? +$('#cfSeats').value || 30 : c.seats, assignments: c.assignments || [] };
+  },
+};
+
+document.addEventListener('change', e => { if (e.target.id === 'cfBand') { Teacher.readCfg(); Teacher.draw(); } });
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') e.target.hidden = true; });
+
+/* ======================================================================
+   啟動
+   ====================================================================== */
+async function loadConfig() {
+  try { const r = await API.call('config'); App.cfg = r.config; return true; }
+  catch (e) {
+    $('#app').innerHTML = `${topbar()}<main><div class="card"><h2>連不上老師的後端</h2><p>${esc(e.message)}</p>
+      <div class="btn-row"><button class="btn" onclick="location.reload()">再試一次</button><a class="btn plain" href="?demo=1">先用示範模式</a></div></div></main>`;
+    return false;
+  }
+}
+
+async function route() {
+  $('#modal').hidden = true;
+  if (location.hash === '#teacher') return Teacher.show();
+  if (!App.cfg && !(await loadConfig())) return;
+  if (!App.state) {
+    const cur = LS.get('wc_current', null);
+    if (cur) { const s = LS.get(stateKey(cur.seat, cur.aid), null); if (s) App.state = s; }
+  }
+  if (!App.state && App.cfg.band) App.pick.band = App.cfg.band;
+  if (App.state && App.state.stage === 4) App.state.room.started = App.state.room.chats.some(c => c.length);
+  render();
+}
+
+API.init();
+window.addEventListener('hashchange', route);
+route();

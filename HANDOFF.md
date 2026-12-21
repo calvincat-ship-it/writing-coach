@@ -3,33 +3,35 @@
 > 收工時 Claude 更新這裡；開工時 Claude 先讀這裡。跟程式碼一起 git 同步。
 
 ## 最後更新
-- 時間：2026-12-21
-- 機器：桌機（Desktop\claude code\writing-coach）
-- 版本：v1.00（首版）
-- 線上版：https://calvincat-ship-it.github.io/writing-coach/ （GitHub Pages，main 分支根目錄；repo calvincat-ship-it/writing-coach，公開）
+- 時間：2026-12-21 晚上
+- 機器：筆電（Desktop\claude code\writing-coach，12-21 晚上第一次 clone）
+- 版本：**v1.50**（已推上 GitHub Pages）
+- 線上版：https://calvincat-ship-it.github.io/writing-coach/ （main 分支根目錄；repo calvincat-ship-it/writing-coach，公開）
 
 ## 緣起
-- 用於碩士課程「資訊科技於學校管理之研究」期末報告（2026-12-22）。參考一位同學給高職生用的《技職寫作小幫手》（Google Sites 嵌入單一 HTML、無後端、假資料儀表板），改成國小中高年級版。
-- 使用者指定：文體照國小課綱、刪除「科系」選項（國小作文由導師教）、真的接 AI 且金鑰由老師提供、真的收回全班作文與寫作紀錄、三環節各分「自己想／AI 評論（可略過）／AI 分析」、寫作室採「AI 依架構提問 → 學生回答 → AI 引導擴寫 → AI 覺得夠了提醒送稿紙」。
-- 報告簡報另存 NAS：`02_其他資料\研究所作業\資訊科技於學校管理之研究\期末報告_寫作引導小教練\`。
+- 用於碩士課程「資訊科技於學校管理之研究」期末報告（2026-12-22）。參考一位同學給高職生用的《技職寫作小幫手》，改成國小中高年級版。
+- 報告簡報在 NAS：`02_其他資料\研究所作業\資訊科技於學校管理之研究\期末報告_寫作引導小教練\`（已依 v1.50 重寫為 27 頁，看那裡的 HANDOFF.md）。
+
+## 版本沿革（12-21 一天內）
+- v1.00 首版（桌機）：四環節＋Apps Script 後端（Claude／Gemini）＋示範模式。
+- v1.10 老師專區「寫作歷程分析」：有效操作時間（兩次操作間隔 ≤2 分鐘才計入）、進度分布、各站平均時間、教學提醒、需要關心的同學、熱圖、CSV；示範班級 28 人。
+- v1.20 匯出全班作文 Word（`js/docx.js` 純前端產生）。
+- v1.30 國小版介面（`js/kid.js`；學生端 `#app.kid`，樣式在 style.css 最後的 `.kid` 段；老師專區不變）。
+- v1.40 🔊 朗讀（speechSynthesis）、🎤 語音輸入（SpeechRecognition）、🔍 自己檢查一下（`js/revise.js`）、📚 班級作品牆（`js/wall.js`，`#wall`）。
+- v1.50 老師審核（`js/review.js`）：學生每站「📮 送給老師看」，老師給 ⭐1～5＋意見，同意才前進；以送出次數 round 判斷待審。班級設定可開關「老師審核」「AI 小教練」。
 
 ## 目前狀態
-- 學生端：開始頁（座號＋題目）、①題目分析（點字圈關鍵詞）、②文體選擇（課綱文體卡＋應用文子類）、③文章架構（依文體段落規劃）、④寫作室（逐段提問擴寫、代寫攔截、提示鈕、整理成段送稿紙、稿紙可回段落再擴寫、AI 回饋、繳交、下載）、⑤完成頁。
-- 老師專區（`#teacher`）：連線後端、教師密碼、班級與題目設定、全班概況與進度表、單一學生詳細紀錄。
-- 後端 `Code.gs`：以 node 模擬 Google 服務跑過 21 項檢查（設定、密碼鎖、存檔更新、AI 請求格式、拒答、Gemini 備援、限流）全過。
-- **尚未用真的金鑰實測 AI**（需老師部署 Apps Script 並貼金鑰後才能測）。
-- 2026-12-21 已推上 GitHub 並開 Pages，線上版首頁確認可開（示範模式）。報告簡報首頁與結語的 QR code 指向線上版。
+- **真的 AI 暫停**：使用者 12-21 決定報告不花太多錢、AI 先不接（費用粗估：Opus 5.5 全班一篇約 11～28 美元；Haiku 5.5 不到 1 美元）。`tests/ai_eval.mjs` 是真 AI 實測腳本（每次呼叫都會花費，使用前要先徵得同意）。
+- 後端 `Code.gs` 有作品牆（wall／t_wall／sticker）與老師審核（status／t_reviews／t_review、「老師審核」工作表），只用 node 模擬測過：`node tests/gs_wall_test.js backend/Code.gs`、`node tests/gs_review_test.js backend/Code.gs`（全過）。**尚未實際部署 Apps Script 實測。**
+- 示範模式（無後端）全部功能在瀏覽器測過，桌機與手機寬度皆可。
 
-## 換機（筆電第一次接手）
-- 筆電原本沒有這個 repo，sync-start 只會 pull 已存在的 repo，所以第一次要先 clone：
-  `cd "$env:USERPROFILE\Desktop\claude code"; git clone https://github.com/calvincat-ship-it/writing-coach.git`
-  之後就跟其他專案一樣由 sync-start／sync-end 同步。
-- 本機預覽：repo 內有 `.claude/launch.json`（`writing-coach`，port 5178），在 Claude Code 開啟 repo 資料夾即可用；需要 node。
-- 期末報告不在這個 repo，在 NAS（Synology Drive 自動同步），筆電路徑 `C:\Users\user\SynologyDrive\02_其他資料\研究所作業\資訊科技於學校管理之研究\期末報告_寫作引導小教練\`，看那裡的 HANDOFF.md。
+## 換機
+- 第一次接手要先 clone：`cd "$env:USERPROFILE\Desktop\claude code"; git clone https://github.com/calvincat-ship-it/writing-coach.git`（筆電 12-21 已 clone）。
+- 本機預覽：repo 內 `.claude/launch.json`（`writing-coach`，port 5178），或 `node serve.js`；需要 node。
 
 ## 下一步
-- 使用者部署 Apps Script 並貼上金鑰後，實測各環節的 AI 回應品質（尤其寫作室的 ready 判斷與不代寫）。
-- 視實測結果調整提示詞。
+- 若要用真的後端：老師部署新版 `Code.gs`（v1.50），實測老師審核與作品牆。
+- 若要接 AI：先用 Haiku 5.5 實測品質與費用（徵得同意），再考慮「AI 先初審、老師一鍵確認」以減輕審核負擔（28 人 × 4 站 ≈ 112 次／篇）。
 
 ## 待決問題
 - 無。

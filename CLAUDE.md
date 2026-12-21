@@ -3,7 +3,8 @@
 國小中、高年級作文引導網頁。學生依「題目分析 → 文體選擇 → 文章架構 → 寫作室」完成作文；每個環節都分「學生自己想 → AI 評論（可略過）→ AI 分析」。前端放 GitHub Pages，後端是老師自己 Google 試算表裡的 Apps Script（存 AI 金鑰、收作品與歷程）。沒有後端網址時是離線示範模式。
 
 ## 檔案
-- `index.html`、`style.css`、`js/data.js`（課綱文體、段落架構、題庫）、`js/kid.js`（國小版視覺元件：小教練鉛筆角色 SVG、各站圖示顏色、句型提示 STARTERS、擴寫靈感 IDEAS、故事山／漢堡段落圖、彩帶；在 app.js 之前載入）、`js/insight.js`（老師專區「寫作歷程分析」、示範班級資料；在 app.js 之前載入）、`js/docx.js`（純前端 .docx 產生器：全班作文彙整、單一學生；在 app.js 之前載入）、`js/app.js`（學生端、老師專區、離線示範引擎、有效操作時間記錄）
+- `index.html`、`style.css`、`js/data.js`（課綱文體、段落架構、題庫）、`js/kid.js`（國小版視覺元件：小教練鉛筆角色 SVG、各站圖示顏色、句型提示 STARTERS、擴寫靈感 IDEAS、故事山／漢堡段落圖、彩帶；在 app.js 之前載入）、`js/revise.js`（寫完後的「自己檢查一下」修改檢核表與修改前後對照）、`js/wall.js`（班級作品牆 `#wall` 與示範模式資料）、`js/insight.js`（老師專區「寫作歷程分析」、示範班級資料；在 app.js 之前載入）、`js/docx.js`（純前端 .docx 產生器：全班作文彙整、單一學生；在 app.js 之前載入）、`js/app.js`（學生端、老師專區、離線示範引擎、有效操作時間記錄）
+- `tests/gs_wall_test.js`：以 node 模擬 Google 服務測後端作品牆（`node tests/gs_wall_test.js backend/Code.gs`）
 - `tests/ai_eval.mjs`：真 AI 實測腳本（需老師部署後端；每次呼叫都會產生 AI 費用，目前暫停使用）
 - `backend/Code.gs`（Apps Script 後端：選單、doPost、AI 呼叫、提示詞）、`backend/部署說明.md`
 - `serve.js`：本機預覽（port 5178，根目錄 `.claude/launch.json` 的 `writing-coach`）

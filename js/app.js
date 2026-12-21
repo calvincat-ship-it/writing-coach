@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.30';
+const APP_VERSION = 'v1.40';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -58,6 +58,9 @@ const Offline = {
     if (action === 't_login') return { ok: true, sheetUrl: '' };
     if (action === 't_list') return { ok: true, rows: Object.values(LS.get('wc_demo_works', {})) };
     if (action === 't_setconfig') { LS.set('wc_demo_config', p.config); return { ok: true, config: p.config }; }
+    if (action === 'wall') return OfflineWall.list();
+    if (action === 't_wall') return OfflineWall.toggle(p.key, !!p.on);
+    if (action === 'sticker') return OfflineWall.sticker(p.key, p.kind);
     if (action === 'ai') { await sleep(500 + Math.random() * 500); return { ok: true, data: Offline.ai(p.task, p.data, App.state), model: '離線示範' }; }
     throw new Error('未知的動作');
   },
@@ -239,7 +242,7 @@ function topbar() {
     <div class="top-right">${mode}
       <span id="syncChip" class="chip warn ${App.syncErr ? '' : 'hidden'}" title="作品還沒存到老師的試算表，會自動重試">⚠ 尚未同步</span>
       ${st ? `<span class="chip">${esc(st.seat)} 號｜${esc(st.title)}</span><button class="link-btn" data-act="home">換人／換題目</button>` : ''}
-      <a class="link-btn" href="#teacher">老師專區</a>
+      <a class="link-btn" href="#wall">📚 作品牆</a><a class="link-btn" href="#teacher">老師專區</a>
     </div></header>`;
 }
 
@@ -261,6 +264,7 @@ function render() {
   else if (st.stage <= 3) body = viewStage(st.stage);
   else if (st.stage === 4) body = viewRoom();
   else body = viewDone();
+  Voice.stop(); Mic.stop();
   $('#app').className = 'kid';
   $('#app').innerHTML = topbar() + (st ? stepper() : '') + `<main>${body}</main>`;
   if (st && st.stage === 4) afterRoomRender();
@@ -282,9 +286,10 @@ function viewStart() {
   const ready = pk.seat && pk.aid;
   return `<section class="start">
     <div class="hero">
-      <div class="hero-talk">${mascot('big')}<div class="bubble big">嗨！我是<b>小教練</b>。<br>我們一站一站完成作文，<br>作文要用<b>你自己的話</b>寫喔！</div></div>
+      <div class="hero-talk">${mascot('big')}<div class="bubble big">嗨！我是<b>小教練</b>。<br>我們一站一站完成作文，<br>作文要用<b>你自己的話</b>寫喔！${sayBtn('嗨！我是小教練。我們一站一站完成作文，作文要用你自己的話寫喔！')}</div></div>
       <ol class="journey">${[1, 2, 3, 4].map(n => `<li style="--c:${STAGE_META[n].color};--s:${STAGE_META[n].soft}"><span class="ji">${STAGE_META[n].icon}</span><b>${STAGE_META[n].kid}</b>
         <span>${['', '圈出題目的重要詞', '想想用哪種文章寫', '用故事山或漢堡排段落', '小教練問、你來寫'][n]}</span></li>`).join('')}</ol>
+      <a class="wall-link" href="#wall"><span>📚</span><b>班級作品牆</b>讀讀同學的作文，送貼紙鼓勵他 ➜</a>
       ${API.demo ? '<p class="note demo-line">⚙ 示範模式：小教練的回應由內建規則產生，作品只存在這台電腦。</p>' : ''}
     </div>
     <div class="card pick">
@@ -322,7 +327,7 @@ function viewStage(n) {
       <div><div class="sh-kicker">第 ${n} 站・${m.kid}</div><h1>${info.title}</h1></div>
       <span class="code-tag" title="國語文課綱學習表現">課綱 ${esc(info.code[st.band])}</span></div>
     <div class="stage-grid">
-      <div class="card mine" style="--c:${m.color};--s:${m.soft}"><div class="talk">${mascot()}<div class="bubble">${tip}</div></div>${left}</div>
+      <div class="card mine" style="--c:${m.color};--s:${m.soft}"><div class="talk">${mascot()}<div class="bubble">${tip}${sayBtn(tip)}</div></div>${left}</div>
       <div class="card coach" id="coach">${coachPanel(n)}</div>
     </div>`;
 }
@@ -331,7 +336,7 @@ function starterChips(path) {
   return `<div class="starters">${(STARTERS[path] || []).map(s => `<button type="button" data-act="starter" data-path="${path}" data-v="${esc(s[2])}"><span>${s[0]}</span>${esc(s[1])}</button>`).join('')}</div>`;
 }
 function task(no, title, body, done) {
-  return `<div class="task ${done ? 'done' : ''}"><div class="task-h"><span class="tn">${done ? '✓' : no}</span>${title}</div>${body}</div>`;
+  return `<div class="task ${done ? 'done' : ''}"><div class="task-h"><span class="tn">${done ? '✓' : no}</span>${title}${sayBtn(title)}</div>${body}</div>`;
 }
 
 function leftS1() {
@@ -390,7 +395,7 @@ function coachPanel(n) {
 }
 
 function commentCard(c, n) {
-  return `<div class="ai-card comment"><h4>🙋 小教練看了你的想法</h4><div class="good">👍 ${esc(c.good)}</div>
+  return `<div class="ai-card comment"><h4>🙋 小教練看了你的想法${sayBtn()}</h4><div class="good">👍 ${esc(c.good)}</div>
     ${(c.tips || []).length ? `<ul class="tips">${c.tips.map(t => `<li>💡 ${esc(t)}</li>`).join('')}</ul>` : ''}</div>`;
 }
 
@@ -411,7 +416,7 @@ function analysisCard(n, a) {
     const col = paraColors(App.state.s3.key, (a.paras || []).length);
     inner = `<div class="mini-blocks">${(a.paras || []).map((p, i) => `<div style="--pc:${col[i]}"><span class="pn">${i + 1}</span><b>${esc(p.role)}</b><span>${esc(p.hint)}</span></div>`).join('')}</div><p>${esc(a.overall)}</p>`;
   }
-  return `<div class="ai-card analysis"><h4>💡 小教練的分析</h4>${inner}</div>`;
+  return `<div class="ai-card analysis"><h4>💡 小教練的分析${sayBtn()}</h4>${inner}</div>`;
 }
 
 /* 打字時只更新任務的打勾狀態，不重畫左邊（游標才不會跳走） */
@@ -479,7 +484,7 @@ function viewRoom() {
     return `${i ? '<i class="road" aria-hidden="true"></i>' : ''}${canRedo(i) ? `<button class="done" style="--pc:${col[i]}" data-act="reopen" data-i="${i}" title="回到這一段，再多加一些細節">${inner}<em>🔁</em></button>`
       : `<span class="${state}" style="--pc:${col[i]}">${inner}</span>`}`;
   }).join('');
-  const allFilled = P.every((_, i) => countChars(r.paper[i]) > 0);
+  const allFilled = total > 0 && P.every((_, i) => countChars(r.paper[i]) > 0);
   const ideas = done ? '' : `<div class="idea-bar"><span>想寫得更具體？</span>${IDEAS.map(x => `<button type="button" data-act="idea" data-v="${esc(x[2])}"><b>${x[0]}</b>${x[1]}</button>`).join('')}</div>`;
   return `<div class="room-tabs"><button class="${App.pane === 'chat' ? 'on' : ''}" data-act="pane" data-v="chat">💬 寫作室</button>
       <button class="${App.pane === 'paper' ? 'on' : ''}" data-act="pane" data-v="paper">📝 稿紙 ${words} 字</button></div>
@@ -493,7 +498,7 @@ function viewRoom() {
         <div class="chat-input">
           <button class="btn plain hint-btn" data-act="hint" ${done || App.busy ? 'disabled' : ''} title="想不出來時按這裡">💡<span>想不出來</span></button>
           <textarea id="msgInput" placeholder="${done ? '段落都寫完了，到稿紙讀一遍吧' : '回答小教練的問題，按 Enter 送出'}" ${done ? 'disabled' : ''}></textarea>
-          <button class="btn send-btn" data-act="send" ${done || App.busy ? 'disabled' : ''}>送出 ➤</button>
+          ${micBtn()}<button class="btn send-btn" data-act="send" ${done || App.busy ? 'disabled' : ''}>送出 ➤</button>
         </div>
       </div>
       <div class="pane paper-pane">
@@ -503,6 +508,7 @@ function viewRoom() {
           ${P.map((p, i) => `<div class="para-box" style="--pc:${col[i]}"><label><span class="pn">${i + 1}</span>${esc(p.role)}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
             <textarea class="paper-text" data-bind="room.paper.${i}" data-paper="${i}" placeholder="${i < r.idx ? '' : '在寫作室聊完這一段，整理好就會出現在這裡。'}">${esc(r.paper[i] || '')}</textarea></div>`).join('')}
         </div>
+        ${allFilled ? `<div id="reviseBox">${(reviseSnapshot(st), reviseHTML(st))}</div>` : ''}
         ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
         <div class="paper-foot">
           <button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>
@@ -527,7 +533,7 @@ function chatHTML() {
     if (!list.length) return;
     html += `<div class="divider"><span>── 第 ${i + 1} 段・${esc(P[i] ? P[i].role : '')} ──</span></div>`;
     list.forEach(m => {
-      if (m.who === 'ai') html += `<div class="msg-row">${mascot('ava')}<div class="msg ai">${esc(m.text)}${m.focus ? `<span class="focus">🎯 ${esc(m.focus)}</span>` : ''}</div></div>`;
+      if (m.who === 'ai') html += `<div class="msg-row">${mascot('ava')}<div class="msg ai">${esc(m.text)}${sayBtn(m.text)}${m.focus ? `<span class="focus">🎯 ${esc(m.focus)}</span>` : ''}</div></div>`;
       else if (m.who === 'me') html += `<div class="msg me">${esc(m.text)}</div>`;
       else if (m.who === 'warn') html += `<div class="msg warn">🙅 ${esc(m.text)}</div>`;
       else html += `<div class="msg sys">${esc(m.text)}</div>`;
@@ -556,7 +562,7 @@ function composerHTML() {
 }
 
 function reviewHTML(rv) {
-  return `<div class="ai-card analysis"><h4>🌟 小教練看完你的作文</h4>
+  return `<div class="ai-card analysis"><h4>🌟 小教練看完你的作文${sayBtn()}</h4>
     <div class="kv"><b>寫得好</b><ul>${(rv.good || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
     <div class="kv"><b>可以再改</b><ul>${(rv.improve || []).map(x => `<li><b>${esc(x.where)}</b>：${esc(x.tip)}</li>`).join('')}</ul></div>
     ${(rv.words || []).length ? `<div class="kv"><b>小提醒</b><ul>${rv.words.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
@@ -692,7 +698,8 @@ function viewDone() {
   const st = App.state, r = st.room, words = countChars(r.paper.join(''));
   const goal = BANDS[st.band].goal;
   const badges = [[1, '讀懂題目'], [2, '選好文體'], [3, '排好段落'], [4, '寫完作文']].map(([n, t]) => ({ icon: STAGE_META[n].icon, t, on: true }))
-    .concat([{ icon: '🌟', t: `達到 ${goal} 字`, on: words >= goal }, { icon: '💪', t: '沒有要求代寫', on: !st.counts.cheats }]);
+    .concat([{ icon: '🔍', t: '自己檢查修改', on: !!st.revise && (st.revise.checks.length >= reviseSelf(st).length || reviseChanged(st).length > 0) },
+      { icon: '🌟', t: `達到 ${goal} 字`, on: words >= goal }, { icon: '💪', t: '沒有要求代寫', on: !st.counts.cheats }]);
   const stars = badges.filter(b => b.on).length;
   if (!App.cheered) { App.cheered = true; setTimeout(confetti, 200); }
   return `<div class="done-grid">
@@ -703,7 +710,7 @@ function viewDone() {
       <div class="stat-row"><div class="stat"><b>${words}</b><span>字數</span></div><div class="stat"><b>${paras().length}</b><span>段落</span></div>
         <div class="stat"><b>${st.counts.turns}</b><span>回答小教練</span></div><div class="stat"><b>${st.counts.helps}</b><span>用了提示</span></div></div>
       ${r.review ? reviewHTML(r.review) : ''}
-      <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">✏️ 回稿紙修改</button><button class="btn plain" data-act="download">💾 下載作文</button><button class="btn plain" data-act="home">👋 換下一位同學</button></div>
+      <div class="btn-row"><button class="btn ghost" data-act="goto" data-n="4">✏️ 回稿紙修改</button><button class="btn plain" data-act="download">💾 下載作文</button><a class="btn plain" href="#wall">📚 去作品牆看看</a><button class="btn plain" data-act="home">👋 換下一位同學</button></div>
     </div>
     <div class="card"><div class="essay-title">${esc(r.essayTitle)}</div><div class="essay-view">${r.paper.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div></div>
   </div>`;
@@ -767,6 +774,16 @@ const ACTIONS = {
     const st = App.state; App.cheered = false; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5; st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
   },
   download: () => downloadEssay(),
+  rvCheck: a => {
+    const rv = App.state.revise; if (!rv) return;
+    const i = +a.dataset.i, k = rv.checks.indexOf(i);
+    if (k >= 0) rv.checks.splice(k, 1); else rv.checks.push(i);
+    rv.checks.sort((x, y) => x - y); refreshRevise(); sync();
+    if (rv.checks.length === reviseSelf(App.state).length && k < 0) toast('👍 全部檢查完了！');
+  },
+  rvDiff: () => { App.showDiff = !App.showDiff; refreshRevise(); },
+  say: a => Voice.say(a.dataset.say != null ? a.dataset.say : (a.closest('.ai-card, .bubble, .msg') || a.parentElement).innerText, a),
+  mic: a => Mic.toggle(a, $('#msgInput')),
   starter: a => {
     const el = document.querySelector(`[data-bind="${a.dataset.path}"]`); if (!el) return;
     const v = a.dataset.v;
@@ -792,14 +809,22 @@ function afterInput() {
     if (was !== now || !$('#coach').dataset.ready) { refreshCoach(st.stage); $('#coach').dataset.ready = now; }
     const nb = $('[data-act="next"]'); if (nb) nb.disabled = !stageReady(st.stage);
   }
-  if (st.stage === 4) updateWordCount();
+  if (st.stage === 4) { updateWordCount(); refreshRevise(); }
   sync();
+}
+
+/* 稿紙改動時更新檢核卡（只換檢核卡，不動稿紙，游標不會跳） */
+function refreshRevise() {
+  const st = App.state, all = paras().length > 0 && paras().every((_, i) => countChars(st.room.paper[i]) > 0);
+  let box = $('#reviseBox');
+  if (all && !box) { reviseSnapshot(st); ($('.review-card') || $('.paper-foot')).insertAdjacentHTML('beforebegin', '<div id="reviseBox"></div>'); box = $('#reviseBox'); }
+  if (box) box.innerHTML = all ? reviseHTML(st) : '';
 }
 
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (!a || a.disabled) return;
-  const f = ACTIONS[a.dataset.act] || Teacher.actions[a.dataset.act];
+  const f = ACTIONS[a.dataset.act] || Teacher.actions[a.dataset.act] || Wall.actions[a.dataset.act];
   if (f) { e.preventDefault(); f(a, e); }
 });
 document.addEventListener('input', e => {
@@ -840,6 +865,7 @@ const Teacher = {
   async load(quiet) {
     try { const r = await API.call('t_list', { pin: this.pin }); this.rows = r.rows || []; }
     catch (e) { if (!quiet) toast('⚠ ' + e.message, 4000); }
+    try { const w = await API.call('wall'); this.wall = w.pub || []; } catch (e) { this.wall = this.wall || []; }
   },
 
   draw() {
@@ -895,11 +921,17 @@ const Teacher = {
     const R = this.rows.slice().sort((a, b) => (+a.seat) - (+b.seat) || String(a.aid).localeCompare(String(b.aid)));
     const yn = v => (v === true || v === '是') ? '<td class="ok">✓</td>' : '<td class="no">略過</td>';
     return `<div class="card"><h2>全班寫作進度</h2><div class="tbl-wrap"><table>
-      <thead><tr><th>座號</th><th>題目</th><th>文體</th><th>進度</th><th>題目分析<br>請AI評論</th><th>文體選擇<br>請AI評論</th><th>文章架構<br>請AI評論</th><th>回答次數</th><th>提示</th><th>攔截</th><th>字數</th><th>狀態</th><th>更新</th><th></th></tr></thead>
+      <thead><tr><th>座號</th><th>題目</th><th>文體</th><th>進度</th><th>題目分析<br>請AI評論</th><th>文體選擇<br>請AI評論</th><th>文章架構<br>請AI評論</th><th>回答次數</th><th>提示</th><th>攔截</th><th>字數</th><th>狀態</th><th>作品牆</th><th>更新</th><th></th></tr></thead>
       <tbody>${R.length ? R.map((r, i) => `<tr><td>${esc(r.seat)}</td><td>${esc(r.title)}</td><td>${esc(r.genre)}</td><td>${esc(r.progress)}</td>${yn(r.c1)}${yn(r.c2)}${yn(r.c3)}
-        <td>${esc(r.turns)}</td><td>${esc(r.helps)}</td><td>${esc(r.cheats)}</td><td>${esc(r.words)}</td><td><span class="st-pill ${r.status === '已繳交' ? 'done' : ''}">${esc(r.status)}</span></td><td class="small">${esc(r.updated)}</td>
+        <td>${esc(r.turns)}</td><td>${esc(r.helps)}</td><td>${esc(r.cheats)}</td><td>${esc(r.words)}</td><td><span class="st-pill ${r.status === '已繳交' ? 'done' : ''}">${esc(r.status)}</span></td><td>${this.wallBtn(r)}</td><td class="small">${esc(r.updated)}</td>
         <td><button class="btn ghost sm" data-act="tView" data-k="${esc(r.seat + '|' + r.aid)}">查看</button></td></tr>`).join('')
-        : '<tr><td colspan="14" class="muted">還沒有學生開始寫。</td></tr>'}</tbody></table></div></div>`;
+        : '<tr><td colspan="15" class="muted">還沒有學生開始寫。</td></tr>'}</tbody></table></div></div>`;
+  },
+
+  wallBtn(r) {
+    if (r.status !== '已繳交' || !String(r.essay || '').trim()) return '<span class="muted small">—</span>';
+    const on = (this.wall || []).includes(r.seat + '|' + r.aid);
+    return `<button class="wall-tog ${on ? 'on' : ''}" data-act="tWall" data-k="${esc(r.seat + '|' + r.aid)}" title="${on ? '從作品牆拿下來' : '放上作品牆'}">${on ? '⭐ 已上牆' : '☆ 放上去'}</button>`;
   },
 
   detail(row) {
@@ -908,8 +940,8 @@ const Teacher = {
       ${s && s.comment ? `<div class="ai-card comment"><b>AI 評論</b>：${esc(s.comment.good)}<ul>${(s.comment.tips || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : `<p class="small muted">${s && s.skipped ? '學生選擇略過 AI 評論' : '沒有請 AI 評論'}</p>`}${s && s.analysis ? analysisCard(n, s.analysis) : ''}`;
     const hasEssay = String(row.essay || '').trim().length > 0;
     let html = `<div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${esc(row.title)}</h2>
-      <div class="btn-row" style="margin:0">${hasEssay ? `<button class="btn ghost sm" data-act="tWordOne" data-k="${esc(row.seat + '|' + row.aid)}">📄 下載 Word</button>` : ''}<button class="btn plain sm" data-act="tClose">關閉</button></div></div>`;
-    html += Insight.detailHTML(row);
+      <div class="btn-row" style="margin:0">${this.wallBtn(row)}${hasEssay ? `<button class="btn ghost sm" data-act="tWordOne" data-k="${esc(row.seat + '|' + row.aid)}">📄 下載 Word</button>` : ''}<button class="btn plain sm" data-act="tClose">關閉</button></div></div>`;
+    html += Insight.detailHTML(row) + reviseDetailHTML(st);
     if (st && st.demo) html += `<p class="demo-note">示範資料：虛構同學，只有座號；寫作室對話只記錄次數，${hasEssay ? '作文是示範內容。' : '還沒有繳交作文。'}</p>`;
     if (st && !st.demo) {
       html += sec('① 題目分析', `關鍵詞：${esc(st.s1.keywords)}<br>要寫什麼：${esc(st.s1.meaning)}<br>重點：${esc(st.s1.focus)}`, st.s1, 1);
@@ -953,6 +985,15 @@ const Teacher = {
     tView: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) Teacher.detail(r); },
     tClose: () => { $('#modal').hidden = true; },
     tCsv: () => Insight.csv(Teacher),
+    tWall: async a => {
+      const key = a.dataset.k, on = !(Teacher.wall || []).includes(key);
+      try {
+        const r = await API.call('t_wall', { pin: Teacher.pin, key, on }); Teacher.wall = r.pub || [];
+        const open = !$('#modal').hidden; Teacher.draw();
+        if (open) { const row = Teacher.rows.find(x => x.seat + '|' + x.aid === key); if (row) Teacher.detail(row); }
+        toast(on ? '⭐ 已放上作品牆' : '已從作品牆拿下來');
+      } catch (e) { toast('⚠ ' + e.message, 4000); }
+    },
     tWord: () => WCDocx.exportClass(Teacher, Insight.aid),
     tWordOne: a => { const r = Teacher.rows.find(x => x.seat + '|' + x.aid === a.dataset.k); if (r) WCDocx.exportOne(Teacher, r); },
     tDemoLoad: async () => {
@@ -991,6 +1032,7 @@ async function loadConfig() {
 async function route() {
   $('#modal').hidden = true;
   if (location.hash === '#teacher') return Teacher.show();
+  if (location.hash === '#wall') return Wall.show();
   if (!App.cfg && !(await loadConfig())) return;
   if (!App.state) {
     const cur = LS.get('wc_current', null);

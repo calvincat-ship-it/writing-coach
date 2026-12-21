@@ -88,6 +88,9 @@ function doPost(e) {
       case 't_login': checkPin_(req.pin); return json_({ ok: true, sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl() });
       case 't_list': checkPin_(req.pin); return json_({ ok: true, rows: listWorks_() });
       case 't_setconfig': checkPin_(req.pin); setConfig_(req.config); return json_({ ok: true, config: getConfig_() });
+      case 'wall': return json_({ ok: true, pub: getWall_().pub, items: wallItems_() });
+      case 't_wall': checkPin_(req.pin); return json_({ ok: true, pub: setWall_(req.key, !!req.on).pub });
+      case 'sticker': return json_({ ok: true, stickers: addSticker_(req.key, req.kind) });
       default: return json_({ ok: false, error: '未知的動作' });
     }
   } catch (err) {
@@ -185,6 +188,46 @@ function appendLog_(seat, aid, task, input, output, model, secs) {
         .appendRow([new Date(), seat, aid, TASK_NAMES[task] || task, clip_(input, 3000), clip_(output, 3000), model, secs]);
     } finally { lock.releaseLock(); }
   } catch (e) { /* 紀錄失敗不影響學生寫作 */ }
+}
+
+/* ===================== 班級作品牆 ===================== */
+// 老師挑選的作品（座號|題目編號）與貼紙數，存在指令碼屬性 WALL。學生端只拿得到座號與作文，拿不到寫作歷程。
+const STICKER_KINDS = ['like', 'heart', 'star', 'wow'];
+function getWall_() {
+  try { const w = JSON.parse(PropertiesService.getScriptProperties().getProperty('WALL') || '{}'); return { pub: w.pub || [], st: w.st || {} }; }
+  catch (e) { return { pub: [], st: {} }; }
+}
+function saveWall_(w) { PropertiesService.getScriptProperties().setProperty('WALL', JSON.stringify(w)); }
+function setWall_(key, on) {
+  key = clip_(key, 30);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const w = getWall_(), i = w.pub.indexOf(key);
+    if (on && i < 0) w.pub.push(key);
+    if (!on && i >= 0) w.pub.splice(i, 1);
+    saveWall_(w); return w;
+  } finally { lock.releaseLock(); }
+}
+function wallItems_() {
+  const w = getWall_(); if (!w.pub.length) return [];
+  return listWorks_().filter(r => w.pub.indexOf(r.seat + '|' + r.aid) >= 0 && String(r.essay || '').trim()).map(r => ({
+    key: r.seat + '|' + r.aid, seat: r.seat, aid: r.aid, title: r.title, essayTitle: r.essayTitle, essay: r.essay, genre: r.genre, stickers: w.st[r.seat + '|' + r.aid] || {},
+  }));
+}
+function addSticker_(key, kind) {
+  if (STICKER_KINDS.indexOf(kind) < 0) throw new Error('沒有這種貼紙');
+  key = clip_(key, 30);
+  const cache = CacheService.getScriptCache(), k = 'st_' + Math.floor(Date.now() / 60000), n = parseInt(cache.get(k) || '0', 10);
+  if (n >= 200) throw new Error('大家送貼紙送得太快了，等一下再送');
+  cache.put(k, String(n + 1), 120);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const w = getWall_();
+    if (w.pub.indexOf(key) < 0) throw new Error('這篇作品不在作品牆上');
+    const s = w.st[key] = w.st[key] || {};
+    s[kind] = (s[kind] || 0) + 1;
+    saveWall_(w); return s;
+  } finally { lock.releaseLock(); }
 }
 
 /* ===================== AI ===================== */

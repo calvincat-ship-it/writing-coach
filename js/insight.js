@@ -35,7 +35,8 @@ const Insight = {
       time, total: time ? time.reduce((a, b) => a + (b || 0), 0) : null,
       helps: +row.helps || 0, cheats: +row.cheats || 0, turns: +row.turns || 0, words: +row.words || 0,
       genre: st && st.s2 ? st.s2.genre : '', sub: st && st.s2 ? st.s2.sub : '', genreName: row.genre || '',
-      key: st && st.s3 ? st.s3.key : '', best: topic ? topic.best : '', bestSub: topic && topic.sub || '', paras, demo: !!(st && st.demo) };
+      key: st && st.s3 ? st.s3.key : '', best: topic ? topic.best : '', bestSub: topic && topic.sub || '', paras, demo: !!(st && st.demo),
+      revised: st && st.revise ? reviseChanged(st).length : null, selfChecks: st && st.revise ? st.revise.checks.length : null };
   },
 
   /* ---------- 小工具 ---------- */
@@ -212,8 +213,8 @@ const Insight = {
     if (!M.length) return toast('沒有資料可以下載');
     const q = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const t = v => v == null ? '' : this.f1(v);
-    const head = ['座號', '題目', '目前進度', '題目分析(分)', '文體選擇(分)', '文章架構(分)', '寫作室(分)', '合計(分)', '回答次數', '提示次數', '代寫攔截', '字數', '目標字數', '文體', '更新時間'];
-    const lines = M.map(m => [m.seat, m.title, m.submitted ? '已繳交' : STAGE_NAMES[m.stage], ...(m.time || [null, null, null, null]).map(t), t(m.total), m.turns, m.helps, m.cheats, m.words, m.goal, m.genreName, m.row.updated].map(q).join(','));
+    const head = ['座號', '題目', '目前進度', '題目分析(分)', '文體選擇(分)', '文章架構(分)', '寫作室(分)', '合計(分)', '回答次數', '提示次數', '代寫攔截', '字數', '目標字數', '自我檢核項數', '修改段數', '文體', '更新時間'];
+    const lines = M.map(m => [m.seat, m.title, m.submitted ? '已繳交' : STAGE_NAMES[m.stage], ...(m.time || [null, null, null, null]).map(t), t(m.total), m.turns, m.helps, m.cheats, m.words, m.goal, m.selfChecks == null ? '' : m.selfChecks, m.revised == null ? '' : m.revised, m.genreName, m.row.updated].map(q).join(','));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + [head.join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     a.download = `寫作歷程_${M[0].title}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -327,6 +328,10 @@ const Insight = {
       if (stage === 5 && this.DEMO_ESSAYS[seat]) {
         st.room.paper = this.DEMO_ESSAYS[seat].slice(); st.room.ready = st.room.paper.map(() => true);
         st.room.review = Offline.ai('review', {}, st); w = countChars(st.room.paper.join(''));
+        // 修改檢核：部分同學勾了自我檢核，幾位同學寫完後又在結尾補了一句（「修改前」少最後一句）
+        const nSelf = reviseSelf(st).length;
+        st.revise = { before: st.room.paper.slice(), at: now, checks: Array.from({ length: Math.floor(rnd() * (nSelf + 1)) }, (_, i) => i) };
+        if ([1, 9, 12, 28].includes(seat)) { const L = st.revise.before.length - 1; st.revise.before[L] = st.revise.before[L].split('。')[0] + '。'; st.revise.checks = Array.from({ length: nSelf }, (_, i) => i); }
       }
       const row = { seat: String(seat), aid: 'm1', title: t.title, band, genre: g ? genreLabel(g, sub, band) : '', progress: stage === 5 ? '已繳交' : STAGE_NAMES[stage],
         c1: !!st.s1.comments, c2: !!st.s2.comments, c3: !!st.s3.comments, turns, helps, cheats, words: w, essayTitle: t.title, essay: paperText(st), review: reviewText(st.room.review),
@@ -334,6 +339,8 @@ const Insight = {
       works[row.seat + '|m1'] = row;
     });
     LS.set('wc_demo_works', works);
+    // 作品牆：先放上四篇，並有一些貼紙
+    LS.set('wc_demo_wall', { pub: ['1|m1', '7|m1', '9|m1', '22|m1'], st: { '1|m1': { like: 6, heart: 3, star: 4, wow: 1 }, '7|m1': { like: 4, heart: 7, star: 2 }, '9|m1': { like: 5, star: 6, wow: 2 }, '22|m1': { like: 3, heart: 2, wow: 4 } } });
     const cfg = LS.get('wc_demo_config', { className: '示範班級', band: 'mid', seats: 28, assignments: [] });
     cfg.seats = 28; cfg.band = 'mid'; if (!cfg.assignments.some(a => a.id === 'm1')) cfg.assignments.unshift({ id: 'm1', title: t.title, desc: t.desc, bank: 'm1' });
     LS.set('wc_demo_config', cfg);
@@ -344,5 +351,7 @@ const Insight = {
     const works = LS.get('wc_demo_works', {});
     Object.keys(works).forEach(k => { try { if (JSON.parse(works[k].state || '{}').demo) delete works[k]; } catch (e) { /* 留著 */ } });
     LS.set('wc_demo_works', works);
+    const w = LS.get('wc_demo_wall', null);
+    if (w) { w.pub = (w.pub || []).filter(k => works[k]); LS.set('wc_demo_wall', w); }
   },
 };

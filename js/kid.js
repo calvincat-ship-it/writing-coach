@@ -71,3 +71,44 @@ function confetti() {
   box.innerHTML = Array.from({ length: 26 }, (_, i) => `<span style="left:${(i * 37) % 100}%;animation-delay:${(i % 9) * 0.12}s;animation-duration:${2.2 + (i % 5) * 0.3}s">${bits[i % bits.length]}</span>`).join('');
   document.body.appendChild(box); setTimeout(() => box.remove(), 4200);
 }
+
+/* 🔊 唸給我聽：瀏覽器內建語音合成（不用 AI、不收費），優先用臺灣國語的聲音 */
+const Voice = {
+  ok: 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window, voice: null, btn: null,
+  pick() { const vs = speechSynthesis.getVoices(); this.voice = vs.find(v => /zh[-_]TW/i.test(v.lang)) || vs.find(v => /zh[-_](HK|Hant)/i.test(v.lang)) || vs.find(v => /^zh/i.test(v.lang)) || null; },
+  clean: t => String(t || '').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').replace(/\s+/g, ' ').trim(),
+  stop() { if (this.ok) speechSynthesis.cancel(); if (this.btn) this.btn.classList.remove('on'); this.btn = null; },
+  say(text, btn) {
+    if (!this.ok) return;
+    const same = this.btn && this.btn === btn;
+    this.stop(); if (same) return;
+    const u = new SpeechSynthesisUtterance(this.clean(text));
+    if (!this.voice) this.pick();
+    u.lang = 'zh-TW'; if (this.voice) u.voice = this.voice; u.rate = 0.9;
+    this.btn = btn || null; if (btn) btn.classList.add('on');
+    u.onend = u.onerror = () => { if (btn) btn.classList.remove('on'); if (this.btn === btn) this.btn = null; };
+    speechSynthesis.speak(u);
+  },
+};
+if (Voice.ok) { Voice.pick(); speechSynthesis.onvoiceschanged = () => Voice.pick(); }
+function sayBtn(text) {
+  return Voice.ok ? `<button type="button" class="say-btn" data-act="say"${text != null ? ` data-say="${esc(text)}"` : ''} aria-label="唸給我聽" title="唸給我聽">🔊</button>` : '';
+}
+
+/* 🎤 用說的：瀏覽器的語音辨識（Chrome、Edge、iPad Safari 支援；語音會送到瀏覽器廠商的伺服器辨識） */
+const Mic = {
+  SR: window.SpeechRecognition || window.webkitSpeechRecognition || null, rec: null, btn: null,
+  stop() { if (this.rec) { try { this.rec.stop(); } catch (e) { /* 已停止 */ } } },
+  toggle(btn, input) {
+    if (!this.SR || !input || input.disabled) return;
+    if (this.rec) return this.stop();
+    const rec = new this.SR(), base = input.value.replace(/\s+$/, '');
+    rec.lang = 'zh-TW'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+    rec.onresult = e => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; input.value = base + t; };
+    rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('請允許瀏覽器使用麥克風，才能用說的喔'); else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('沒有聽清楚，再說一次看看'); };
+    rec.onend = () => { btn.classList.remove('on'); this.rec = null; input.focus(); };
+    this.rec = rec; this.btn = btn; btn.classList.add('on');
+    try { rec.start(); Voice.stop(); } catch (e) { btn.classList.remove('on'); this.rec = null; }
+  },
+};
+function micBtn() { return Mic.SR ? `<button type="button" class="btn plain mic-btn" data-act="mic" title="用說的" aria-label="用說的">🎤<span>用說的</span></button>` : ''; }

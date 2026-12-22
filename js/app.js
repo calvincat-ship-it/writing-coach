@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.50';
+const APP_VERSION = 'v1.51';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -235,8 +235,12 @@ function sync(now) {
 }
 
 /* ---------- AI 呼叫 ---------- */
+// 已連上後端但老師沒設 AI 金鑰：寫作室改用內建規則提問（和示範模式同一套），不呼叫 AI
+function noKey() { return !API.demo && App.aiReady === false; }
+
 async function askAI(task, data) {
   const st = App.state;
+  if (noKey()) { await sleep(500 + Math.random() * 500); return Offline.ai(task, data, st); }
   const r = await API.call('ai', { task, seat: st.seat, aid: st.aid, data: Object.assign({ title: st.title, desc: st.desc, band: st.band }, data) });
   return r.data;
 }
@@ -543,7 +547,7 @@ function viewRoom() {
         ${allFilled ? `<div id="reviseBox">${(reviseSnapshot(st), reviseHTML(st))}</div>` : ''}
         ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
         <div class="paper-foot">
-          <button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>
+          ${noKey() ? '' : `<button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>`}
           <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>${gateOn() ? '📮 交給老師看' : '📤 交給老師'}</button>
           <button class="btn plain" data-act="download" ${words ? '' : 'disabled'}>💾 下載</button>
         </div>
@@ -682,7 +686,7 @@ async function toPaper() {
   chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經送到稿紙！` });
   r.idx++;
   if (r.idx >= paras().length) {
-    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，改一改，再按「🌟 請小教練看作文」。' });
+    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，' + (noKey() ? '照「🔍 自己檢查一下」改一改。' : '改一改，再按「🌟 請小教練看作文」。') });
     if (window.innerWidth <= 960) App.pane = 'paper';
     sync(true); render();
   } else {
@@ -944,7 +948,7 @@ const Teacher = {
     return `<div class="card"><h2>班級與題目設定</h2>
       <div class="form-row"><span>班級名稱</span><input type="text" id="cfName" value="${esc(c.className)}" placeholder="例如：四年忠班"></div>
       <div class="form-row"><span>老師審核</span><label class="tog"><input type="checkbox" id="cfGate" ${gateOn(c) ? 'checked' : ''}> 學生每一站都要老師同意，才能到下一站</label></div>
-      <div class="form-row"><span>AI 小教練</span><label class="tog"><input type="checkbox" id="cfAi" ${c.aiCoach !== false ? 'checked' : ''}> 學生可以請 AI 小教練評論與分析<small>（連線模式還沒設定 AI 金鑰時會自動隱藏）</small></label></div>
+      <div class="form-row"><span>AI 小教練</span><label class="tog"><input type="checkbox" id="cfAi" ${c.aiCoach !== false ? 'checked' : ''}> 學生可以請 AI 小教練評論與分析<small>（沒有設定 AI 金鑰時會自動隱藏，寫作室改用內建規則提問）</small></label></div>
       <div class="form-row"><span>年段</span><select id="cfBand"><option value="mid" ${c.band === 'mid' ? 'selected' : ''}>中年級（三、四年級）</option><option value="high" ${c.band === 'high' ? 'selected' : ''}>高年級（五、六年級）</option></select></div>
       <div class="form-row"><span>座號人數</span><input type="number" id="cfSeats" min="1" max="40" value="${c.seats}"></div>
       <h3>指派的題目</h3>
@@ -1016,7 +1020,7 @@ const Teacher = {
         const r = await API.post(u, { action: 'config' });
         if (r.app !== 'writing-coach') throw new Error('這個網址不是寫作引導小教練的後端');
         LS.set('wc_api', u); API.url = u; API.demo = false; Teacher.authed = false;
-        toast(r.aiReady ? '✅ 連線成功' : '✅ 連線成功，但還沒設定 AI 金鑰（請在試算表選單設定）', 4000);
+        toast(r.aiReady ? '✅ 連線成功' : '✅ 連線成功（沒有設定 AI 金鑰，寫作室會用內建規則提問）', 4000);
         Teacher.draw();
       } catch (e) { toast('⚠ ' + e.message, 4000); }
     },

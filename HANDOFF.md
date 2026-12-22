@@ -3,9 +3,9 @@
 > 收工時 Claude 更新這裡；開工時 Claude 先讀這裡。跟程式碼一起 git 同步。
 
 ## 最後更新
-- 時間：2026-12-21 晚上
-- 機器：筆電（Desktop\claude code\writing-coach，12-21 晚上第一次 clone）
-- 版本：**v1.50**（已推上 GitHub Pages）
+- 時間：2026-12-22 早上
+- 機器：桌機
+- 版本：**v1.51**（12-22 早上在桌機本機 commit；是否已推上線看 `git status`）
 - 線上版：https://calvincat-ship-it.github.io/writing-coach/ （main 分支根目錄；repo calvincat-ship-it/writing-coach，公開）
 
 ## 緣起
@@ -19,6 +19,7 @@
 - v1.30 國小版介面（`js/kid.js`；學生端 `#app.kid`，樣式在 style.css 最後的 `.kid` 段；老師專區不變）。
 - v1.40 🔊 朗讀（speechSynthesis）、🎤 語音輸入（SpeechRecognition）、🔍 自己檢查一下（`js/revise.js`）、📚 班級作品牆（`js/wall.js`，`#wall`）。
 - v1.50 老師審核（`js/review.js`）：學生每站「📮 送給老師看」，老師給 ⭐1～5＋意見，同意才前進；以送出次數 round 判斷待審。班級設定可開關「老師審核」「AI 小教練」。
+- v1.51 連上後端但沒有設定 AI 金鑰時（`noKey()`）：寫作室改用 `Offline.ai` 的內建規則提問，不呼叫後端 AI；「🌟 請小教練看作文」不顯示。已用真的 `Code.gs` 跑在模擬 Google 服務上，從第一站走到交作文（AI 呼叫 0 次），有金鑰與示範模式的行為不變。
 
 ## 目前狀態
 - **真的 AI 暫停**：使用者 12-21 決定報告不花太多錢、AI 先不接（費用粗估：Opus 5.5 全班一篇約 11～28 美元；Haiku 5.5 不到 1 美元）。`tests/ai_eval.mjs` 是真 AI 實測腳本（每次呼叫都會花費，使用前要先徵得同意）。
@@ -30,7 +31,7 @@
 - 本機預覽：repo 內 `.claude/launch.json`（`writing-coach`，port 5178），或 `node serve.js`；需要 node。
 
 ## 下一步
-- 若要用真的後端：老師部署新版 `Code.gs`（v1.50），實測老師審核與作品牆。
+- 老師 12-22 開始部署後端：先前誤用 Excel 檔，已改指引到 Google 試算表（https://sheets.new），部署說明也補上提醒。`Code.gs` 內容從 v1.50 起沒有變。可以先不設 AI 金鑰。部署完要實測老師審核與作品牆。
 - 若要接 AI：先用 Haiku 5.5 實測品質與費用（徵得同意），再考慮「AI 先初審、老師一鍵確認」以減輕審核負擔（28 人 × 4 站 ≈ 112 次／篇）。
 
 ## 待決問題

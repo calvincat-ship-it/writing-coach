@@ -5,7 +5,7 @@
 ## 最後更新
 - 時間：2026-12-22 上午
 - 機器：桌機
-- 版本：**v1.54**（v1.51～v1.54 都是 12-22 在桌機本機 commit；使用者說**先不推上線**，線上仍是 v1.50，推之前要再問；換機前沒推的話另一台會看不到）
+- 版本：**v1.54**（v1.51～v1.54 於 12-22 經使用者同意後推上線）
 - 線上版：https://calvincat-ship-it.github.io/writing-coach/ （main 分支根目錄；repo calvincat-ship-it/writing-coach，公開）
 
 ## 緣起

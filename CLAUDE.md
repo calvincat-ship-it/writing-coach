@@ -25,7 +25,7 @@
 - 改 `Code.gs` 後，老師端要「管理部署作業 → 新版本」才會生效。
 
 ## 版本規則
-- 版本號 `vNN.MM`（`js/app.js` 的 `APP_VERSION`，`index.html` 的 `?v=` 快取參數一起改）。小改直接 bump minor；大改先與使用者確認。
+- 版本號 `vNN.MM`（`js/app.js` 的 `APP_VERSION`，`index.html` 的 `?v=` 快取參數一起改；`Code.gs` 的 `BACKEND_VER` 有升時，`js/app.js` 的 `BACKEND_LATEST` 也要改，老師專區首頁會顯示兩者）。小改直接 bump minor；大改先與使用者確認。
 
 ## 自動推送
 每次「驗證通過」的變更後，立即 `git add -A && git commit && git push`，不需再次確認。

@@ -1,7 +1,8 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.56';
+const APP_VERSION = 'v1.57';
+const BACKEND_LATEST = 3;   // 最新的後端版本，和 Code.gs 的 BACKEND_VER 一起改（老師專區首頁顯示用）
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -1006,8 +1007,14 @@ const Teacher = {
     }).join('');
   },
 
-  zoneHead(title, note, refresh) {
-    return `<div class="z-head"><div><h1>${title}</h1><p class="muted">${note}</p></div>${refresh ? '<button class="btn ghost sm" data-act="tRefresh">↻ 重新整理</button>' : ''}</div>`;
+  zoneHead(title, note, refresh, extra = '') {
+    return `<div class="z-head"><div><h1>${title}</h1><p class="muted">${note}</p></div>${refresh ? '<button class="btn ghost sm" data-act="tRefresh">↻ 重新整理</button>' : ''}${extra}</div>`;
+  },
+
+  /* 首頁右上角的版本：網頁版本隨時看得到；後端版本要登入後才知道 */
+  verTag() {
+    const be = API.demo || !this.authed ? '' : this.ver >= BACKEND_LATEST ? `<span>後端第 ${this.ver} 版（最新）</span>` : `<span class="old">⚠ 後端第 ${this.ver} 版，最新是第 ${BACKEND_LATEST} 版</span>`;
+    return `<div class="ver-tag"><span>網頁版本 <b>${APP_VERSION}</b></span>${be}</div>`;
   },
 
   /* ---------- 首頁：連線、登入、學生入口、使用說明 ---------- */
@@ -1029,7 +1036,7 @@ const Teacher = {
       left = `<h2>✅ 已登入</h2><p>${n ? `有 <b>${n}</b> 件作業等你審核。` : '目前沒有等待審核的作業。'}</p>
         <div class="btn-row"><a class="btn" href="#teacher/review">📮 到審核區</a><a class="btn ghost" href="#teacher/settings">⚙️ 到設定區</a></div><h3>連線</h3>${url}`;
     }
-    return `${this.zoneHead('首頁', API.demo ? '試用、連線和使用說明' : '登入、學生入口和使用說明')}
+    return `${this.zoneHead('首頁', API.demo ? '試用、連線和使用說明' : '登入、學生入口和使用說明', false, this.verTag())}
       <div class="t-grid"><div class="card">${left}</div><div class="card"><h2>📱 學生入口</h2>${StudentQR.rows()}</div></div>${Guide.card()}`;
   },
 

@@ -661,6 +661,13 @@ table.heat.mini { margin-bottom: 10px; }
 .tog { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .tog input { width: 20px; height: 20px; flex: none; }
 .tog small { color: var(--sub); }
+/* 老師專區：學生 QR code */
+.qr-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .qr-row > div { flex: 1 1 220px; } .qr-row p { margin: 0 0 8px; }
+.qr-thumb { flex: none; width: 148px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; line-height: 0; }
+.qr-thumb:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.qr-big { width: min(1000px, 100%); max-height: 96vh; text-align: center; }
+.qr-full { display: block; margin: 8px auto 0; width: min(100%, calc(96vh - 190px)); min-width: 240px; }
+.qr-big ol { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 36px; margin: 6px 0 0; padding: 0; list-style-position: inside; font-size: 20px; font-weight: 700; }
 /* 老師專區：使用說明（整區可折疊） */
 .guide summary { cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; list-style: none; }
 .guide summary::-webkit-details-marker { display: none; }

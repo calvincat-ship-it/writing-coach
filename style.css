@@ -661,6 +661,20 @@ table.heat.mini { margin-bottom: 10px; }
 .tog { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .tog input { width: 20px; height: 20px; flex: none; }
 .tog small { color: var(--sub); }
+/* 老師專區：使用說明（整區可折疊） */
+.guide summary { cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; list-style: none; }
+.guide summary::-webkit-details-marker { display: none; }
+.guide summary::after { content: '展開 ▾'; margin-left: auto; font-size: 14px; color: var(--teal-d); font-weight: 700; }
+.guide[open] > summary::after, .g-part[open] > summary::after { content: '收起 ▴'; }
+.guide summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; border-radius: 6px; }
+.guide > summary h2 { margin: 0; }
+.g-part { border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; }
+.g-part > summary { padding: 12px 16px; }
+.g-text { padding: 0 16px 14px; max-width: 48em; }
+.g-text h3 { margin: 16px 0 6px; } .g-text ul, .g-text ol { margin: 0; padding-left: 1.5em; } .g-text li { margin: 6px 0; }
+.g-text .btn-row { margin: 8px 0; } .g-text a.btn { text-decoration: none; }
+.g-text code { background: var(--teal-l); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; }
+.g-tip { background: var(--orange-l); border-radius: 10px; padding: 8px 12px; margin-top: 6px; font-size: 15px; }
 /* 老師專區：AI 總開關 */
 .ai-sw { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .ai-sw h2 { margin: 0 0 4px; } .ai-sw p { margin: 0; }

@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.52';
+const APP_VERSION = 'v1.53';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -927,12 +927,12 @@ const Teacher = {
     const m = $('#tmain'); if (!m) return;
     const studentLink = API.url ? `${location.origin}${location.pathname}?api=${encodeURIComponent(API.url)}` : '';
     let html = `<div class="card"><h1>老師專區</h1>
-      ${API.demo ? `<p>目前是 <b>示範模式</b>：AI 回應由內建規則產生，學生作品只存在這台電腦。要讓全班使用真的 AI 並收回作文，請先依「部署說明」建立 Apps Script 後端，再把網址貼在下面。</p>`
+      ${API.demo ? `<p>目前是 <b>示範模式</b>：AI 回應由內建規則產生，學生作品只存在這台電腦。要讓全班使用真的 AI 並收回作文，請先照下面「使用說明」的「如何部署」建立後端，再把網址貼在這裡。</p>`
         : `<p>已連線到後端。學生用下面的連結打開，就會連到你的試算表。</p>`}
       <div class="form-row"><span>後端網址</span><div class="copy-box"><input type="url" id="apiUrl" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(API.url)}">
         <button class="btn sm" data-act="tConnect">${API.demo ? '連線' : '更新'}</button>${API.demo ? '' : '<button class="btn plain sm" data-act="tDisconnect">改回示範</button>'}</div></div>
       ${studentLink ? `<div class="form-row"><span>學生連結</span><div class="copy-box"><input type="text" readonly id="stuLink" value="${esc(studentLink)}"><button class="btn ghost sm" data-act="tCopy">複製</button></div></div>` : ''}
-    </div>`;
+    </div>${Guide.card()}`;
     if (!API.demo && !this.authed) {
       html += `<div class="card"><h2>輸入教師密碼</h2><p class="muted small">在試算表選單「寫作教練 → 設定教師密碼」設定的那一組。登入後可以開關 AI、指派題目、審核作品。</p>
         <div class="copy-box"><input type="password" id="pinInput" placeholder="教師密碼"><button class="btn" data-act="tLogin">進入</button></div></div>`;
@@ -1044,6 +1044,7 @@ const Teacher = {
       Teacher.readCfg(); Teacher.cfg.assignments.push({ id: 'c' + Date.now().toString(36), title, desc: $('#cfDesc').value.trim(), bank: '' }); Teacher.draw();
     },
     tDelAsg: a => { Teacher.readCfg(); Teacher.cfg.assignments.splice(+a.dataset.i, 1); Teacher.draw(); },
+    gCopy: () => Guide.copyCode(),
     tAi: async a => {
       const on = a.dataset.v === '1'; a.disabled = true; Teacher.readCfg();
       try {

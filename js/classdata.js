@@ -12,10 +12,14 @@ const ClassData = {
     const n = T.rows.length, done = T.rows.filter(r => r.status === '已繳交').length, old = T.ver < 2;
     return `<div class="card"><h2>🔁 換班與備份</h2>
       <p class="muted">${n ? `目前有 ${n} 份寫作紀錄，其中 ${done} 篇已繳交。` : '目前沒有學生資料。'}要換新的班級時，先備份，再重置。</p>
-      ${old ? `<div class="cls-warn"><b>你的後端是舊版，要先更新才能使用這一區。</b>到試算表「擴充功能 → Apps Script」，把內容全部換成新的程式碼並儲存，再到「部署 → 管理部署作業 → 鉛筆圖示」，版本選「新版本」後部署。資料、密碼和學生連結都不會變。<div class="btn-row" style="margin-top:8px"><button class="btn sm" data-act="gCopy">📋 複製程式碼</button></div></div>` : ''}
+      ${old ? this.updateTip('你的後端是舊版，要先更新才能使用這一區。') : ''}
       <div class="cls-row"><div><b>備份</b><p class="small muted">下載一個檔案，包含作文、寫作歷程、審核紀錄、作品牆和班級設定。想留可以直接閱讀的版本，請到作品區匯出 Word。</p></div><button class="btn ghost" data-act="cBackup" ${old ? 'disabled' : ''}>⬇ 下載備份</button></div>
       <div class="cls-row"><div><b>重置</b><p class="small muted">清空這一班的資料，準備給新的班級使用。教師密碼、AI 金鑰和學生連結都不變。</p></div><button class="btn danger line" data-act="cResetOpen" ${old ? 'disabled' : ''}>重置，換新的班</button></div>
       <div class="cls-row"><div><b>還原</b><p class="small muted">把以前的備份檔放回來查看。要在沒有學生資料時才能使用。</p></div><button class="btn plain" data-act="cPick" ${old || n ? 'disabled' : ''}>選擇備份檔</button><input type="file" id="cFile" accept=".json,application/json" hidden></div></div>`;
+  },
+
+  updateTip(title, more = '') {
+    return `<div class="cls-warn"><b>${title}</b>${more}到試算表「擴充功能 → Apps Script」，把內容全部換成新的程式碼並儲存，再到「部署 → 管理部署作業 → 鉛筆圖示」，版本選「新版本」後部署。資料、密碼和學生連結都不會變。<div class="btn-row" style="margin-top:8px"><button class="btn sm" data-act="gCopy">📋 複製程式碼</button></div></div>`;
   },
 
   fileName(b) {

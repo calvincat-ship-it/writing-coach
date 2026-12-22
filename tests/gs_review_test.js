@@ -45,5 +45,14 @@ r = post({ action: 'status', seat: '12', aid: 'm1' }); ok('學生讀回自己的
 r = post({ action: 'status', seat: '3', aid: 'm1' }); ok('只回傳該座號的審核', JSON.stringify(r.reviews) === '{}');
 r = post({ action: 't_reviews', pin: '1234' }); ok('老師讀全部審核', r.ok && r.reviews['12|m1'][1].length === 2);
 ok('試算表有「老師審核」工作表與表頭', !!sheets['老師審核'] && sheets['老師審核'].rows[0][3] === '環節' && /^1 題目分析$/.test(sheets['老師審核'].rows[1][3]));
+r = post({ action: 't_review', pin: '1234', seat: '12', aid: 'm1', stage: 41, decision: 'redo', score: 3, comment: '多寫一點', round: 1 });
+ok('寫作室第 1 段請再修改', r.ok && r.list.length === 1 && r.list[0].decision === 'redo', r.error);
+r = post({ action: 't_review', pin: '1234', seat: '12', aid: 'm1', stage: 41, decision: 'ok', score: 5, comment: '', round: 2 });
+r = post({ action: 't_review', pin: '1234', seat: '12', aid: 'm1', stage: 42, decision: 'ok', score: 4, comment: '', round: 1 });
+{ const n = sheets['老師審核'].rows.length, last = sheets['老師審核'].rows[n - 1][3]; ok('試算表寫得出第幾段', last === '4-2 作文第 2 段', last); }
+{ const before = JSON.stringify((post({ action: 'status', seat: '12', aid: 'm1' }).reviews || {})[4] || null);
+  r = post({ action: 'status', seat: '12', aid: 'm1' }); ok('每一段分開讀回，不會混進整篇作文', r.reviews[41].length === 2 && r.reviews[41][1].decision === 'ok' && r.reviews[42].length === 1 && JSON.stringify(r.reviews[4] || null) === before); }
+for (const bad of [0, 5, 40, 50]) { r = post({ action: 't_review', pin: '1234', seat: '12', aid: 'm1', stage: bad, decision: 'ok', score: 5 }); ok('不存在的環節擋下：' + bad, !r.ok, r.error); }
+r = post({ action: 'config' }); ok('後端版本可以判斷每段審核', r.ver >= 3);
 checks.forEach(c => console.log(c.join('  ')));
 console.log(checks.every(c => c[0] === 'PASS') ? 'ALL PASS' : 'SOME FAIL');

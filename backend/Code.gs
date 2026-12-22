@@ -9,7 +9,7 @@
  */
 
 const APP_ID = 'writing-coach';
-const BACKEND_VER = 2;   // 2＝有備份、重置、還原；老師專區用它判斷後端是不是舊版
+const BACKEND_VER = 3;   // 2＝有備份、重置、還原；3＝寫作室每一段都能審核。網頁用它判斷後端是不是舊版
 const SHEET_WORKS = '作品';
 const SHEET_LOG = '歷程';
 const WORK_HEADERS = ['更新時間', '座號', '題目編號', '題目', '年段', '文體', '進度', '題目分析請AI評論', '文體選擇請AI評論', '文章架構請AI評論',
@@ -213,13 +213,17 @@ function appendLog_(epoch, seat, aid, task, input, output, model, secs) {
 
 /* ===================== 老師審核 ===================== */
 // 每一次審核一列：老師專區送來的分數與意見；學生端用 status 讀回自己的審核。
+// 環節編號：1～4＝四個環節；41～49＝寫作室第 1～9 段。「環節」欄寫成「4-1 作文第 1 段」，老師看得懂，也能讀回來。
+function isGate_(n) { return (n >= 1 && n <= 4) || (n >= 41 && n <= 49); }
+function gateLabel_(n) { return n > 4 ? '4-' + (n - 40) + ' 作文第 ' + (n - 40) + ' 段' : n + ' ' + GATE_NAMES[n]; }
+function gateOf_(label) { const m = /^(\d)(?:-(\d))?/.exec(String(label)); return m ? (m[2] ? 40 + Number(m[2]) : Number(m[1])) : 0; }
 function allReviews_() {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_REVIEW);
   if (!sh || sh.getLastRow() < 2) return {};
   const out = {};
   sh.getRange(2, 1, sh.getLastRow() - 1, REVIEW_HEADERS.length).getValues().forEach(v => {
-    const key = String(v[1]) + '|' + String(v[2]), n = parseInt(v[3], 10);
-    if (!(n >= 1 && n <= 4)) return;
+    const key = String(v[1]) + '|' + String(v[2]), n = gateOf_(v[3]);
+    if (!isGate_(n)) return;
     const o = out[key] = out[key] || {};
     (o[n] = o[n] || []).push({ time: isDate_(v[0]) ? Utilities.formatDate(v[0], 'Asia/Taipei', 'MM/dd HH:mm') : String(v[0]),
       round: num_(v[4]), decision: v[5] === '同意' ? 'ok' : 'redo', score: num_(v[6]), comment: String(v[7] || '') });
@@ -228,13 +232,13 @@ function allReviews_() {
 }
 function addReview_(req) {
   const seat = clip_(req.seat, 4), aid = clip_(req.aid, 20), n = parseInt(req.stage, 10);
-  if (!seat || !aid || !(n >= 1 && n <= 4)) throw new Error('缺少座號、題目或環節');
+  if (!seat || !aid || !isGate_(n)) throw new Error('缺少座號、題目或環節');
   const score = Math.max(0, Math.min(5, parseInt(req.score, 10) || 0));
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     ensureSheets_();
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_REVIEW)
-      .appendRow([new Date(), seat, aid, n + ' ' + GATE_NAMES[n], num_(req.round), req.decision === 'ok' ? '同意' : '請再修改', score, text_(req.comment, 500)]);
+      .appendRow([new Date(), seat, aid, gateLabel_(n), num_(req.round), req.decision === 'ok' ? '同意' : '請再修改', score, text_(req.comment, 500)]);
   } finally { lock.releaseLock(); }
   return (allReviews_()[seat + '|' + aid] || {})[n] || [];
 }

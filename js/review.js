@@ -3,6 +3,7 @@
    - 老師：老師專區「📮 等老師審核」→ 看學生這一站的內容 → ⭐1～5、意見 → ✅ 同意／🔁 請再修改
    - 審核紀錄另外存（示範模式：localStorage；連線模式：試算表「老師審核」工作表），學生端用 status 動作讀回
    用第幾次送出（round）判斷「還沒審」，不靠兩台裝置的時間。
+   - 審核編號 n：1～4＝四站；41、42…＝寫作室第 1、2…段（每一段都要老師同意才能寫下一段，最後再交整篇）
    在 app.js 之前載入；函式執行時才用到 app.js 的全域。 */
 
 const REVIEW_COMMENTS = {
@@ -13,6 +14,12 @@ const REVIEW_COMMENTS = {
 };
 const GATE_NAMES = ['', '① 題目分析', '② 文體選擇', '③ 文章架構', '④ 作文'];
 
+const PARA_COMMENTS = ['這一段寫得很清楚', '細節很生動，好像看得到畫面', '可以再多加看到、聽到、心裡想的細節', '跟上一段接得更順一點會更好', '記得檢查標點符號和錯字'];
+const PARA_VER = 3;   // 後端 BACKEND_VER 要到這一版，才存得下每一段的審核
+function gateName(n) { return n > 4 ? `④ 作文第 ${n - 40} 段` : GATE_NAMES[n]; }
+function gateStage(n) { return n > 4 ? 4 : n; }
+function gateKeys(st) { return [1, 2, 3, ...((st && st.s3 && st.s3.paras) || []).map((_, i) => 41 + i), 4]; }
+
 function gateOn(cfg) { cfg = cfg || App.cfg; return !cfg || cfg.gate !== false; }
 function aiOn() { return (!App.cfg || App.cfg.aiCoach !== false) && App.aiReady !== false; }
 function reviewsOf(st, n) { return ((st && st.reviews) || {})[n] || []; }
@@ -21,10 +28,50 @@ function reqRound(st, n) { return st && st.req && st.req[n] ? st.req[n].round ||
 /* none：還沒送；pending：送了還沒審；redo：老師請再改；ok：老師同意 */
 function gateState(st, n) {
   const lr = lastReview(st, n), round = reqRound(st, n);
-  if (round && (!lr || (lr.round || 0) < round)) return 'pending';
-  if (lr) return lr.decision === 'ok' ? 'ok' : 'redo';
-  return 'none';
+  if (!round) return 'none';   // 這份作品還沒送過；之前作品（從頭開始、換文體）留下的審核不算
+  if (!lr || (lr.round || 0) < round) return 'pending';
+  return lr.decision === 'ok' ? 'ok' : 'redo';
 }
+/* 送出審核：次數一定要比老師審過的多，才不會被舊的「同意」直接放行 */
+function sendGate(st, n) {
+  st.req = st.req || {};
+  st.req[n] = { round: Math.max(reqRound(st, n), (lastReview(st, n) || {}).round || 0) + 1, at: Date.now() };
+}
+
+/* ---------- 寫作室：一段一段審核 ---------- */
+function paraGateOn() { return gateOn() && (App.ver || 0) >= PARA_VER; }
+function paraAt() { const r = App.state.room; return r.redo ? r.redo.back : r.idx; }   // 目前輪到第幾段（回頭加細節時不算）
+/* none：還沒送；pending／redo／ok。學生等待時老師關閉審核，就當作同意，讓學生能往下寫 */
+function paraState(i) { const g = gateState(App.state, 41 + i); return g !== 'none' && !paraGateOn() ? 'ok' : g; }
+function paraWaiting() { const r = App.state.room; return !r.redo && r.idx < paras().length && paraState(r.idx) !== 'none'; }
+function roomFinished() { const P = paras(); return P.length > 0 && P.every((_, i) => countChars(App.state.room.paper[i]) > 0) && (!paraGateOn() || paraAt() >= P.length); }
+function curGate(st) { return st.stage <= 3 ? st.stage : st.stage === 4 && st.room && paraGateOn() && paraAt() < paras().length ? 41 + paraAt() : 4; }
+const PARA_BADGE = { ok: '<span class="t-badge ok">✅ 老師同意了</span>', pending: '<span class="t-badge wait">⏳ 等老師看</span>', redo: '<span class="t-badge redo">🔁 請再改一改</span>', none: '' };
+
+/* 寫作室對話下方：這一段的審核狀況 */
+function paraBox(i) {
+  const st = App.state, g = paraState(i), lr = lastReview(st, 41 + i), last = i === paras().length - 1, rd = reqRound(st, 41 + i);
+  let html = `<div class="t-box ${g}"><div class="t-head"><span class="t-ava">👩‍🏫</span><b>老師看第 ${i + 1} 段</b>${PARA_BADGE[g]}</div>`;
+  if (g === 'pending') html += `<p class="say">📮 第 ${i + 1} 段已經交給老師了${rd > 1 ? `（第 ${rd} 次）` : ''}，老師同意後就能${last ? '檢查整篇作文' : '寫下一段'}。</p>
+      <p class="small muted">等待的時候，可以在稿紙上讀一讀、改一改。</p>${lr ? `<details class="t-prev"><summary>上一次老師的意見</summary>${teacherCard(lr, lr.decision)}</details>` : ''}<button class="btn plain" data-act="gateCheck">🔄 看看老師看完了沒</button>`;
+  else if (g === 'redo') html += teacherCard(lr, g) + `<p class="say">在稿紙上改一改，或跟小教練聊聊、多加一點細節。</p>
+      <div class="btn-row"><button class="btn plain m-only" data-act="pane" data-v="paper">📝 到稿紙修改</button><button class="btn plain" data-act="reopen" data-i="${i}">💬 跟小教練聊聊</button><button class="btn orange" data-act="paraSend" data-i="${i}">📮 改好了，再送給老師看</button></div>`;
+  else html += (paraGateOn() && lr ? teacherCard(lr, g) : '') + `<button class="btn orange big" data-act="paraNext">${last ? '📝 到稿紙檢查整篇作文 ➜' : `✏️ 開始寫第 ${i + 2} 段 ➜`}</button>`;
+  return html + '</div>';
+}
+/* 稿紙上每一段下方：狀態與送出按鈕（直接在稿紙上寫、上改的學生用） */
+function paraLine(i) {
+  const st = App.state, r = st.room, g = paraState(i), lr = lastReview(st, 41 + i);
+  if (!paraGateOn() || i !== paraAt() || (r.redo && r.redo.i !== i) || (g !== 'none' && g !== 'redo')) return '';
+  const short = countChars(r.paper[i]) < 5;
+  return `<div class="para-line">${g === 'redo' && lr && lr.comment ? `<span>👩‍🏫 ${esc(lr.comment)}</span>` : ''}<button class="btn orange sm" id="paraSendBtn" data-act="paraSend" data-i="${i}" ${short ? (g === 'none' ? 'hidden' : 'disabled') : ''}>${g === 'redo' ? '📮 改好了，再送給老師看' : '📮 這一段寫好了，交給老師看'}</button></div>`;
+}
+function refreshParaLine() {
+  const b = $('#paraSendBtn'); if (!b) return;
+  const i = +b.dataset.i, short = countChars(App.state.room.paper[i]) < 5;
+  if (paraState(i) === 'none') b.hidden = short; else b.disabled = short;
+}
+
 function starsHTML(score, cls = '') { const s = Math.max(0, Math.min(5, +score || 0)); return `<span class="stars ${cls}" aria-label="${s} 顆星">${'⭐'.repeat(s)}<i>${'☆'.repeat(5 - s)}</i></span>`; }
 
 /* ---------- 學生端 ---------- */
@@ -60,16 +107,23 @@ async function syncReviews() {
 }
 function onReviewChange() {
   const st = App.state; if (!st) return;
-  const n = Math.min(st.stage, 4), g = gateState(st, n);
-  if (g === 'ok') toast(n === 4 ? '🏆 老師看完你的作文了！' : '✅ 老師同意了，可以到下一站！', 3500);
+  const n = curGate(st), g = gateState(st, n);
+  if (g === 'ok') toast(n > 4 ? `✅ 老師同意第 ${n - 40} 段了！` : n === 4 ? '🏆 老師看完你的作文了！' : '✅ 老師同意了，可以到下一站！', 3500);
   else if (g === 'redo') toast('📝 老師給你意見了，看看怎麼改', 3500);
-  if (st.stage <= 3) refreshCoach(st.stage); else render();
+  if (st.stage <= 3) refreshCoach(st.stage); else renderKeep();
+}
+/* 重畫時保留學生正在打的字和游標（老師審核完會自動更新畫面，不能打斷學生） */
+function renderKeep() {
+  const a = document.activeElement, sel = a && (a.dataset.bind ? `[data-bind="${a.dataset.bind}"]` : a.id === 'msgInput' || a.id === 'composeText' ? '#' + a.id : '');
+  const pos = sel ? [a.selectionStart, a.selectionEnd] : null, keep = ['#msgInput', '#composeText'].map(k => [k, $(k) ? $(k).value : null]);
+  render();
+  keep.forEach(([k, v]) => { const e = $(k); if (e && v != null) e.value = v; });
+  const e = sel && $(sel); if (e && !e.disabled) { e.focus(); try { e.setSelectionRange(pos[0], pos[1]); } catch (x) { /* 沒有游標的欄位 */ } }
 }
 function schedulePoll() {
   clearTimeout(App.pollT);
   const st = App.state; if (!st || !gateOn() || location.hash) return;
-  const n = Math.min(st.stage, 4);
-  if (gateState(st, n) !== 'pending') return;
+  if (gateState(st, curGate(st)) !== 'pending') return;
   App.pollT = setTimeout(async () => { if (await syncReviews()) onReviewChange(); schedulePoll(); }, API.demo ? 5000 : 15000);
 }
 
@@ -88,7 +142,7 @@ const Review = {
     const out = [];
     (T.rows || []).forEach(row => {
       const st = this.withReviews(T, row); if (!st || !st.req) return;
-      [1, 2, 3, 4].forEach(n => { if (gateState(st, n) === 'pending') out.push({ row, st, n, round: reqRound(st, n), at: st.req[n].at || 0 }); });
+      gateKeys(st).forEach(n => { if (gateState(st, n) === 'pending') out.push({ row, st, n, round: reqRound(st, n), at: st.req[n].at || 0 }); });
     });
     return out.sort((a, b) => a.at - b.at);
   },
@@ -96,7 +150,10 @@ const Review = {
   cell(T, row) {
     const st = this.withReviews(T, row); if (!st) return '<span class="muted small">—</span>';
     const ic = { ok: '✅', pending: '⏳', redo: '🔁', none: '·' };
-    return `<span class="gate-cells">${[1, 2, 3, 4].map(n => { const g = gateState(st, n), lr = lastReview(st, n); return `<i class="g-${g}" title="${GATE_NAMES[n]}：${{ ok: '老師同意', pending: '等老師審核', redo: '請學生再修改', none: '還沒送' }[g]}${lr && lr.score ? `・${lr.score} 顆星` : ''}">${n}${ic[g]}</i>`; }).join('')}</span>`;
+    const pk = gateState(st, 4) === 'none' ? gateKeys(st).filter(n => n > 4) : [], sent = pk.filter(n => gateState(st, n) !== 'none');
+    const pOk = pk.filter(n => gateState(st, n) === 'ok').length, pNow = sent.map(n => gateState(st, n)).find(g => g !== 'ok') || 'ok';
+    const para = sent.length ? `<i class="g-${pNow}" title="寫作室：老師同意 ${pOk}／${pk.length} 段">段 ${pOk}/${pk.length}${ic[pNow]}</i>` : '';
+    return `<span class="gate-cells">${[1, 2, 3, 4].map(n => { const g = gateState(st, n), lr = lastReview(st, n); return `<i class="g-${g}" title="${GATE_NAMES[n]}：${{ ok: '老師同意', pending: '等老師審核', redo: '請學生再修改', none: '還沒送' }[g]}${lr && lr.score ? `・${lr.score} 顆星` : ''}">${n}${ic[g]}</i>`; }).join('')}${para}</span>`;
   },
 
   queueCard(T) {
@@ -104,8 +161,8 @@ const Review = {
     const time = at => at ? fmtTime(new Date(at)) : '';
     return `<div class="card queue"><div class="flow-head"><h2>📮 等老師審核 <span class="q-count ${list.length ? 'on' : ''}">${list.length}</span></h2>
         <div class="flow-tools"><span class="small muted">${gate ? '老師審核：開啟（學生每一站都要老師同意）' : '老師審核：關閉'}</span></div></div>
-      ${!gate ? '<p class="note">老師審核目前關閉，學生不用等老師同意就能往下走。可以到設定區打開。</p>' : ''}
-      ${list.length ? `<div class="q-list">${list.map(x => `<div class="q-item"><b>${esc(x.row.seat)} 號</b><span class="q-stage" style="--c:${STAGE_META[x.n].color};--s:${STAGE_META[x.n].soft}">${STAGE_META[x.n].icon} ${GATE_NAMES[x.n]}</span>
+      ${!gate ? '<p class="note">老師審核目前關閉，學生不用等老師同意就能往下走。可以到設定區打開。</p>' : T.ver < PARA_VER ? ClassData.updateTip('你的後端是舊版，寫作室還不能一段一段審核。', '更新前，學生寫完整篇作文後才會一次交給你看。') : ''}
+      ${list.length ? `<div class="q-list">${list.map(x => `<div class="q-item"><b>${esc(x.row.seat)} 號</b><span class="q-stage" style="--c:${STAGE_META[gateStage(x.n)].color};--s:${STAGE_META[gateStage(x.n)].soft}">${STAGE_META[gateStage(x.n)].icon} ${gateName(x.n)}</span>
           <span class="q-title">${esc(x.row.title)}</span><span class="small muted">${x.round > 1 ? `第 ${x.round} 次送出・` : ''}${time(x.at)}</span>
           <button class="btn sm" data-act="tReview" data-k="${esc(x.row.seat + '|' + x.row.aid)}" data-n="${x.n}">審核</button></div>`).join('')}</div>`
         : `<p class="muted">${gate ? `目前沒有等待審核的作業 🎉${API.demo && !(T.rows || []).length ? '　想試用的話，可以先到首頁載入示範班級資料。' : ''}` : '—'}</p>`}</div>`;
@@ -124,6 +181,12 @@ const Review = {
     if (n === 1) return `<div class="rv-kv"><b>🔑 圈的關鍵詞</b><span>${esc(st.s1.keywords) || '—'}</span></div><div class="rv-kv"><b>🎯 題目要我寫</b><span>${esc(st.s1.meaning) || '—'}</span></div><div class="rv-kv"><b>💡 想讓讀者知道</b><span>${esc(st.s1.focus) || '—'}</span></div>`;
     if (n === 2) return `<div class="rv-kv"><b>📖 選的文體</b><span>${esc(genreLabel(st.s2.genre, st.s2.sub, st.band)) || '—'}</span></div><div class="rv-kv"><b>💬 理由</b><span>${esc(st.s2.reason) || '—'}</span></div>`;
     if (n === 3) return `<div class="rv-kv"><b>📄 文體</b><span>${esc(genreLabel(st.s2.genre, st.s2.sub, st.band))}</span></div>` + st.s3.paras.map((p, i) => `<div class="rv-kv"><b>第 ${i + 1} 段・${esc(p.role)}</b><span>${esc(p.plan) || '—'}</span></div>`).join('');
+    if (n > 4) {
+      const i = n - 41, p = st.s3.paras[i] || {}, prev = st.room.paper.slice(0, i).filter(x => x && x.trim());
+      return `<div class="rv-kv"><b>🧱 這一段的重點</b><span>${esc(p.role)}：${esc(p.plan) || '—'}</span></div>
+        <div class="rv-kv"><b>📝 字數</b><span>${countChars(st.room.paper[i] || '')} 字</span></div><div class="essay-view"><p>${esc(st.room.paper[i]) || '<span class="muted">還沒有內容。</span>'}</p></div>
+        ${prev.length ? `<details class="rv-ai"><summary>前面已經寫好的段落</summary><div class="essay-view">${prev.map(x => `<p>${esc(x)}</p>`).join('')}</div></details>` : ''}`;
+    }
     const essay = st.room.paper.filter(p => p && p.trim());
     const ch = st.revise ? reviseChanged(st).length : null;
     return `<div class="rv-kv"><b>📝 字數</b><span>${countChars(essay.join(''))}／${BANDS[st.band].goal} 字${st.revise ? `・自我檢核 ${st.revise.checks.length}／${reviseSelf(st).length} 項・修改 ${ch} 段` : ''}</span></div>
@@ -141,13 +204,13 @@ const Review = {
     const s = st['s' + n];
     const ai = n <= 3 && s && (s.comment || s.analysis) ? `<details class="rv-ai"><summary>學生看過的 AI 小教練回應</summary>${s.comment ? commentCard(s.comment, n) : ''}${s.analysis ? analysisCard(n, s.analysis) : ''}</details>` : '';
     this.cur = { key, n, score: (lastReview(st, n) || {}).score || 4, round: reqRound(st, n) };
-    $('#modal').innerHTML = `<div class="modal-box review-box"><div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${GATE_NAMES[n]}</h2><button class="btn plain sm" data-act="tClose">關閉</button></div>
+    $('#modal').innerHTML = `<div class="modal-box review-box"><div class="btn-row" style="justify-content:space-between"><h2 style="margin:0">${esc(row.seat)} 號｜${gateName(n)}</h2><button class="btn plain sm" data-act="tClose">關閉</button></div>
       <p class="small muted">${esc(row.title)}${this.cur.round > 1 ? `・第 ${this.cur.round} 次送出` : ''}</p>
       <div class="rv-content">${this.stageContent(st, n, row)}</div>${this.historyHTML(st, n)}${ai}
       <div class="rv-form"><div class="rv-row"><b>給幾顆星</b><span class="star-pick" id="starPick">${this.starPick()}</span></div>
-        <div class="rv-row"><b>常用意見</b><span class="rv-chips">${(REVIEW_COMMENTS[n] || []).map(c => `<button type="button" data-act="tChip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</span></div>
+        <div class="rv-row"><b>常用意見</b><span class="rv-chips">${(n > 4 ? PARA_COMMENTS : REVIEW_COMMENTS[n] || []).map(c => `<button type="button" data-act="tChip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</span></div>
         <textarea id="rvComment" placeholder="給學生的話（學生會看到，可以點上面的常用意見）"></textarea>
-        <div class="btn-row"><button class="btn" data-act="tDecide" data-v="ok">✅ 同意，${n === 4 ? '作文完成' : '可以到下一站'}</button><button class="btn orange" data-act="tDecide" data-v="redo">🔁 請學生再修改</button></div></div></div>`;
+        <div class="btn-row"><button class="btn" data-act="tDecide" data-v="ok">✅ 同意，${n > 4 ? (n - 40 < st.s3.paras.length ? '可以寫下一段' : '可以檢查整篇作文') : n === 4 ? '作文完成' : '可以到下一站'}</button><button class="btn orange" data-act="tDecide" data-v="redo">🔁 請學生再修改</button></div></div></div>`;
     $('#modal').hidden = false;
   },
 
@@ -162,15 +225,15 @@ const Review = {
       const r = await API.call('t_review', { pin: T.pin, seat, aid, stage: c.n, decision, score: c.score, comment: comment.trim(), round: c.round });
       T.reviews = T.reviews || {}; (T.reviews[c.key] = T.reviews[c.key] || {})[c.n] = r.list || [];
       $('#modal').hidden = true; this.cur = null; T.draw();
-      toast(decision === 'ok' ? `✅ 已同意 ${seat} 號的${GATE_NAMES[c.n]}` : `🔁 已請 ${seat} 號再修改`);
+      toast(decision === 'ok' ? `✅ 已同意 ${seat} 號的${gateName(c.n)}` : `🔁 已請 ${seat} 號再修改`);
     } catch (e) { toast('⚠ ' + e.message, 4000); }
   },
 
   /* 單一學生紀錄裡的審核歷程 */
   detailHTML(T, row) {
     const st = this.withReviews(T, row); if (!st) return '';
-    const rows = [1, 2, 3, 4].map(n => ({ n, l: reviewsOf(st, n), g: gateState(st, n) })).filter(x => x.l.length || x.g === 'pending');
+    const rows = gateKeys(st).map(n => ({ n, l: reviewsOf(st, n), g: gateState(st, n) })).filter(x => x.l.length || x.g === 'pending');
     if (!rows.length) return '';
-    return `<h3>老師審核</h3>${rows.map(x => `<div class="rv-hist"><b>${GATE_NAMES[x.n]}${x.g === 'pending' ? ' <span class="t-badge wait">⏳ 等老師審核</span>' : ''}</b>${x.l.map(r => `<div class="h-item ${r.decision}"><span>${r.decision === 'ok' ? '✅ 同意' : '🔁 請再修改'}</span>${r.score ? starsHTML(r.score, 'sm') : ''}<span>${esc(r.comment || '')}</span><span class="small muted">${esc(r.time || '')}</span></div>`).join('')}</div>`).join('')}`;
+    return `<h3>老師審核</h3>${rows.map(x => `<div class="rv-hist"><b>${gateName(x.n)}${x.g === 'pending' ? ' <span class="t-badge wait">⏳ 等老師審核</span>' : ''}</b>${x.l.map(r => `<div class="h-item ${r.decision}"><span>${r.decision === 'ok' ? '✅ 同意' : '🔁 請再修改'}</span>${r.score ? starsHTML(r.score, 'sm') : ''}<span>${esc(r.comment || '')}</span><span class="small muted">${esc(r.time || '')}</span></div>`).join('')}</div>`).join('')}`;
   },
 };

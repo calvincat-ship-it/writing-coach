@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.55';
+const APP_VERSION = 'v1.56';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -53,7 +53,7 @@ const API = {
    ====================================================================== */
 const Offline = {
   async handle(action, p) {
-    if (action === 'config') return { ok: true, config: Object.assign({ className: '示範班級', band: 'mid', seats: 28, assignments: [], gate: true, aiCoach: true }, LS.get('wc_demo_config', {})), aiReady: true };
+    if (action === 'config') return { ok: true, config: Object.assign({ className: '示範班級', band: 'mid', seats: 28, assignments: [], gate: true, aiCoach: true }, LS.get('wc_demo_config', {})), aiReady: true, ver: PARA_VER };
     if (action === 'status') return { ok: true, reviews: LS.get('wc_demo_reviews', {})[p.seat + '|' + p.aid] || {} };
     if (action === 't_reviews') return { ok: true, reviews: LS.get('wc_demo_reviews', {}) };
     if (action === 't_review') {
@@ -517,6 +517,7 @@ function enterStage(n) {
     const key = structureKey(st.s2.genre, st.s2.sub);
     if (st.s3.key !== key) {
       if (st.room.started && !confirm('你換了文體，段落架構會重新規劃，寫作室的對話和稿紙會清空。確定嗎？')) return;
+      gateKeys(st).forEach(k => { if (k >= 3 && st.req) delete st.req[k]; });   // 段落重新規劃，之前送審的不算
       st.s3 = { key, paras: STRUCTURES[key].map(p => ({ role: p.role, hint: p.hint, plan: '' })), comment: null, comments: 0, skipped: false, analysis: null };
       st.room = { idx: 0, chats: [], ready: [], paper: [], essayTitle: st.room.essayTitle || st.title, review: null, started: false };
     }
@@ -530,18 +531,18 @@ function paras() { return App.state.s3.paras; }
 function chatOf(i) { const r = App.state.room; while (r.chats.length <= i) r.chats.push([]); return r.chats[i]; }
 
 function viewRoom() {
-  const st = App.state, r = st.room, P = paras(), total = P.length, done = r.idx >= total;
+  const st = App.state, r = st.room, P = paras(), total = P.length, done = r.idx >= total, wait = paraWaiting(), off = done || wait, at = paraAt();
   const words = countChars(r.paper.join('')), goal = BANDS[st.band].goal, pct = Math.min(100, Math.round(words / goal * 100));
   const canRedo = i => !r.redo && !App.busy && i !== r.idx && countChars(r.paper[i]) > 0;
   const col = paraColors(st.s3.key, total);
   const dots = P.map((p, i) => {
     const state = i === r.idx ? 'now' : countChars(r.paper[i]) ? 'done' : '';
-    const inner = `<span class="pn">${state === 'done' ? '✓' : state === 'now' ? '✏️' : i + 1}</span>${esc(p.role)}`;
+    const inner = `<span class="pn">${state === 'done' ? '✓' : state === 'now' ? (wait ? { pending: '⏳', redo: '🔁', ok: '✅' }[paraState(i)] : '✏️') : i + 1}</span>${esc(p.role)}`;
     return `${i ? '<i class="road" aria-hidden="true"></i>' : ''}${canRedo(i) ? `<button class="done" style="--pc:${col[i]}" data-act="reopen" data-i="${i}" title="回到這一段，再多加一些細節">${inner}<em>🔁</em></button>`
       : `<span class="${state}" style="--pc:${col[i]}">${inner}</span>`}`;
   }).join('');
-  const allFilled = total > 0 && P.every((_, i) => countChars(r.paper[i]) > 0);
-  const ideas = done ? '' : `<div class="idea-bar"><span>想寫得更具體？</span>${IDEAS.map(x => `<button type="button" data-act="idea" data-v="${esc(x[2])}"><b>${x[0]}</b>${x[1]}</button>`).join('')}</div>`;
+  const allFilled = roomFinished();   // 每一段都寫好（老師審核時，也都同意了）
+  const ideas = off ? '' : `<div class="idea-bar"><span>想寫得更具體？</span>${IDEAS.map(x => `<button type="button" data-act="idea" data-v="${esc(x[2])}"><b>${x[0]}</b>${x[1]}</button>`).join('')}</div>`;
   return `<div class="room-tabs"><button class="${App.pane === 'chat' ? 'on' : ''}" data-act="pane" data-v="chat">💬 寫作室</button>
       <button class="${App.pane === 'paper' ? 'on' : ''}" data-act="pane" data-v="paper">📝 稿紙 ${words} 字</button></div>
     <section class="room show-${App.pane}">
@@ -552,9 +553,9 @@ function viewRoom() {
         <div id="composerBox">${composerHTML()}</div>
         ${ideas}
         <div class="chat-input">
-          <button class="btn plain hint-btn" data-act="hint" ${done || App.busy ? 'disabled' : ''} title="想不出來時按這裡">💡<span>想不出來</span></button>
-          <textarea id="msgInput" placeholder="${done ? '段落都寫完了，到稿紙讀一遍吧' : '回答小教練的問題，按 Enter 送出'}" ${done ? 'disabled' : ''}></textarea>
-          ${micBtn()}<button class="btn send-btn" data-act="send" ${done || App.busy ? 'disabled' : ''}>送出 ➤</button>
+          <button class="btn plain hint-btn" data-act="hint" ${off || App.busy ? 'disabled' : ''} title="想不出來時按這裡">💡<span>想不出來</span></button>
+          <textarea id="msgInput" placeholder="${done ? '段落都寫完了，到稿紙讀一遍吧' : wait ? (paraState(r.idx) === 'ok' ? '老師同意了，按上面的按鈕繼續' : '老師同意這一段後，再繼續寫') : '回答小教練的問題，按 Enter 送出'}" ${off ? 'disabled' : ''}></textarea>
+          ${off ? '' : micBtn()}<button class="btn send-btn" data-act="send" ${off || App.busy ? 'disabled' : ''}>送出 ➤</button>
         </div>
       </div>
       <div class="pane paper-pane">
@@ -562,8 +563,8 @@ function viewRoom() {
         ${gateOn() && gateState(st, 4) !== 'none' ? `<div class="room-gate">${teacherBox(4)}</div>` : ''}
         <div class="paper-body">
           <input type="text" class="essay-title" data-bind="room.essayTitle" value="${esc(r.essayTitle)}" aria-label="作文題目">
-          ${P.map((p, i) => `<div class="para-box" style="--pc:${col[i]}"><label><span class="pn">${i + 1}</span>${esc(p.role)}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
-            <textarea class="paper-text" data-bind="room.paper.${i}" data-paper="${i}" placeholder="${i < r.idx ? '' : '在寫作室聊完這一段，整理好就會出現在這裡。'}">${esc(r.paper[i] || '')}</textarea></div>`).join('')}
+          ${P.map((p, i) => `<div class="para-box" style="--pc:${col[i]}"><label><span class="pn">${i + 1}</span>${esc(p.role)}${paraGateOn() ? PARA_BADGE[paraState(i)] : ''}</label>${canRedo(i) ? `<button class="redo-link" data-act="reopen" data-i="${i}">🔁 回寫作室加細節</button>` : ''}
+            <textarea class="paper-text" data-bind="room.paper.${i}" data-paper="${i}" ${paraGateOn() && i > at ? 'readonly' : ''} placeholder="${i < r.idx ? '' : paraGateOn() && i > at ? '老師同意前一段後，就可以寫這一段。' : '在寫作室聊完這一段，整理好就會出現在這裡。'}">${esc(r.paper[i] || '')}</textarea>${paraLine(i)}</div>`).join('')}
         </div>
         ${allFilled ? `<div id="reviseBox">${(reviseSnapshot(st), reviseHTML(st))}</div>` : ''}
         ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
@@ -610,12 +611,15 @@ function composeDraft(i) {
 
 function composerHTML() {
   const r = App.state.room, i = r.idx;
-  if (i >= paras().length || !r.ready[i]) return '';
+  if (i >= paras().length) return '';
+  if (paraWaiting()) return paraBox(i);
+  if (!r.ready[i]) return '';
+  const toTeacher = paraGateOn() && (!r.redo || paraState(i) === 'redo');
   if (!App.editingCompose) return `<div class="composer ready"><p><b>⭐ 太棒了！這一段的材料夠了！</b></p>
-      <div class="btn-row"><button class="btn orange" data-act="compose">📝 整理成一段，送到稿紙</button><span class="note">也可以繼續回答，多加一點細節。</span></div></div>`;
+      <div class="btn-row"><button class="btn orange" data-act="compose">📝 整理成一段</button><span class="note">也可以繼續回答，多加一點細節。</span></div></div>`;
   return `<div class="composer"><p>✏️ ${r.redo ? '這是稿紙上原本的段落，加上你剛剛補充的話。' : '這是你剛剛說的話。'}讀一讀，把它改成<b>通順的一段</b>：可以調換順序、加字、刪字。</p>
     <textarea id="composeText">${esc(composeDraft(i))}</textarea>
-    <div class="btn-row" style="margin-top:8px"><button class="btn orange" data-act="toPaper">送到稿紙 ➜</button><button class="btn plain" data-act="composeCancel">再聊一下</button></div></div>`;
+    <div class="btn-row" style="margin-top:8px"><button class="btn orange" data-act="toPaper">${toTeacher ? '📮 送到稿紙，交給老師看' : '送到稿紙 ➜'}</button><button class="btn plain" data-act="composeCancel">再聊一下</button></div></div>`;
 }
 
 function reviewHTML(rv) {
@@ -639,7 +643,7 @@ function afterRoomRender() {
 function refreshChat() {
   const c = $('#composerBox'); if (c) c.innerHTML = composerHTML();   // 先放提醒框，再捲到底，最後一則才不會被擋住
   const s = $('#chatStream'); if (s) { s.innerHTML = chatHTML(); s.scrollTop = s.scrollHeight; }
-  const st = App.state, done = st.room.idx >= paras().length;
+  const st = App.state, done = st.room.idx >= paras().length || paraWaiting();
   document.querySelectorAll('[data-act="send"],[data-act="hint"]').forEach(b => { b.disabled = !!App.busy || done; });
 }
 
@@ -668,7 +672,7 @@ async function openParagraph() {
 
 async function sendMsg(isHint) {
   const st = App.state, r = st.room, i = r.idx;
-  if (App.busy || i >= paras().length) return;
+  if (App.busy || i >= paras().length || paraWaiting()) return;
   const box = $('#msgInput');
   const text = isHint ? '' : box.value.trim();
   if (!isHint && !text) return;
@@ -700,11 +704,31 @@ async function toPaper() {
     r.paper[i] = text.trim(); r.ready[i] = true;
     chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經更新到稿紙！` });
     r.idx = r.redo.back; r.redo = null;
+    if (i === r.idx && paraGateOn() && paraState(i) === 'redo') return sendPara(i);   // 老師請他改的那一段：改好直接再送
     if (window.innerWidth <= 960) App.pane = 'paper';
     sync(true); render(); return;
   }
   r.paper[i] = text.trim();
+  if (paraGateOn()) return sendPara(i);
   chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經送到稿紙！` });
+  nextPara();
+}
+
+/* 老師審核開啟時：寫好一段就交給老師，同意後才能寫下一段 */
+function sendPara(i) {
+  const st = App.state, r = st.room;
+  if (App.busy) return toast('等小教練說完再送喔');
+  if (i !== r.idx || !paraGateOn()) return;
+  if (countChars(r.paper[i]) < 5) return toast('這一段還太短，再多寫一點吧！');
+  r.redo = null; sendGate(st, 41 + i);   // 加細節到一半，直接在稿紙上改好送出也可以
+  chatOf(i).push({ who: 'sys', text: `📮 第 ${i + 1} 段已經交給老師了，等老師同意。` });
+  App.editingCompose = false; App.pane = 'chat';
+  sync(true); render(); toast('📮 已經送給老師了！');
+}
+
+function nextPara() {
+  const r = App.state.room, i = r.idx;
+  App.editingCompose = false; App.pane = 'chat';
   r.idx++;
   if (r.idx >= paras().length) {
     chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，' + (aiOff() ? '照「🔍 自己檢查一下」改一改。' : '改一改，再按「🌟 請小教練看作文」。') });
@@ -737,7 +761,7 @@ function updateWordCount() {
   if (g && pct >= 100 && !g.classList.contains('lit')) { g.classList.add('lit'); toast('🌟 達到目標字數了！'); }
   if (h && pct < 50) h.classList.remove('lit');
   if (g && pct < 100) g.classList.remove('lit');
-  const allFilled = paras().every((_, i) => countChars(st.room.paper[i]) > 0);
+  const allFilled = roomFinished(); refreshParaLine();
   document.querySelectorAll('[data-act="review"],[data-act="submit"]').forEach(x => { x.disabled = !allFilled || !!App.busy; });
   const d = $('[data-act="download"]'); if (d) d.disabled = !words;
 }
@@ -824,7 +848,7 @@ const ACTIONS = {
   next: () => { const st = App.state; if (gateOn() && st.stage <= 3 && gateState(st, st.stage) !== 'ok') return toast('要等老師同意，才能到下一站喔'); enterStage(st.stage + 1); },
   gateSend: a => {
     const st = App.state, n = +a.dataset.n; if (n <= 3 && !stageReady(n)) return;
-    st.req = st.req || {}; st.req[n] = { round: reqRound(st, n) + 1, at: Date.now() };
+    sendGate(st, n);
     sync(true); if (n <= 3) refreshCoach(n); else render(); schedulePoll(); toast('📮 已經送給老師了！');
   },
   gateCheck: async () => { if (await syncReviews()) onReviewChange(); else toast('老師還在看，等一下再來看看'); schedulePoll(); },
@@ -833,6 +857,8 @@ const ACTIONS = {
   compose: () => { App.editingCompose = true; refreshChat(); const t = $('#composeText'); if (t) t.focus(); },
   composeCancel: () => { App.editingCompose = false; refreshChat(); },
   toPaper: () => toPaper(),
+  paraSend: a => sendPara(+a.dataset.i),
+  paraNext: () => { const r = App.state.room; if (!App.busy && !r.redo && paraState(r.idx) === 'ok') nextPara(); },
   pane: a => { App.pane = a.dataset.v; render(); },
   reopen: a => {
     const r = App.state.room, i = +a.dataset.i;
@@ -844,9 +870,10 @@ const ACTIONS = {
   },
   review: () => runReview(),
   submit: () => {
+    if (!roomFinished()) return;
     if (!confirm(gateOn() ? '確定要把作文交給老師看嗎？老師看完會給你星星和意見。' : '確定要繳交給老師嗎？繳交後還是可以回來修改。')) return;
     const st = App.state; App.cheered = false; st.submitted = true; st.submittedAt = st.submittedAt || Date.now(); st.stage = 5;
-    if (gateOn()) { st.req = st.req || {}; st.req[4] = { round: reqRound(st, 4) + 1, at: Date.now() }; } st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
+    if (gateOn()) sendGate(st, 4); st.maxStage = 5; sync(true); render(); window.scrollTo(0, 0);
   },
   download: () => downloadEssay(),
   rvCheck: a => {
@@ -890,7 +917,7 @@ function afterInput() {
 
 /* 稿紙改動時更新檢核卡（只換檢核卡，不動稿紙，游標不會跳） */
 function refreshRevise() {
-  const st = App.state, all = paras().length > 0 && paras().every((_, i) => countChars(st.room.paper[i]) > 0);
+  const st = App.state, all = roomFinished();
   let box = $('#reviseBox');
   if (all && !box) { reviseSnapshot(st); ($('.review-card') || $('.paper-foot')).insertAdjacentHTML('beforebegin', '<div id="reviseBox"></div>'); box = $('#reviseBox'); }
   if (box) box.innerHTML = all ? reviseHTML(st) : '';
@@ -938,7 +965,7 @@ const Teacher = {
     try {
       const r = await API.call('t_login', { pin: this.pin });
       this.authed = true; this.sheetUrl = r.sheetUrl || ''; sessionStorage.setItem('wc_pin', this.pin);
-      const c = await API.call('config'); this.setCfg(c.config); this.aiReady = c.aiReady !== false; this.ver = API.demo ? 2 : c.ver || 1;
+      const c = await API.call('config'); this.setCfg(c.config); this.aiReady = c.aiReady !== false; this.ver = App.ver = c.ver || 1;
       await this.load(true);
     } catch (e) {
       this.authed = false; if (!silent) toast('⚠ ' + e.message, 4000);
@@ -1212,7 +1239,7 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') e.targ
    啟動
    ====================================================================== */
 async function loadConfig() {
-  try { const r = await API.call('config'); App.cfg = r.config; App.aiReady = r.aiReady !== false; tidyDrafts(); return true; }
+  try { const r = await API.call('config'); App.cfg = r.config; App.aiReady = r.aiReady !== false; App.ver = r.ver || 1; tidyDrafts(); return true; }
   catch (e) {
     $('#app').innerHTML = `${topbar()}<main><div class="card"><h2>連不上老師的後端</h2><p>${esc(e.message)}</p>
       <div class="btn-row"><button class="btn" onclick="location.reload()">再試一次</button><a class="btn plain" href="?demo=1">先用示範模式</a></div></div></main>`;

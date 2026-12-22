@@ -295,6 +295,17 @@ const Insight = {
       '那天我很開心，我覺得那是我最難忘的一天。'],
   },
 
+  // 寫作室進行中的段落（全為虛構）：最後一段是目前正在審核的那一段
+  DEMO_PARAS: {
+    20: { g: 'pending', text: ['去年夏天的一個早上，我和爸爸、哥哥一起去爬山。出發的時候天空很藍，我背著水壺，心裡又興奮又緊張。',
+      '走到一半，山路變得越來越陡，我的腳好痠，一直想停下來。哥哥在前面對我喊：「加油，快到了！」爸爸也伸出手拉我一把，我就一步一步慢慢往上走。',
+      '終於走到山頂的時候，風呼呼的吹過來，我看到好大一片綠色的田和彎彎的河。我大聲的喊：「我做到了！」哥哥和爸爸都笑了，那一刻我覺得所有辛苦都不見了。'] },
+    26: { g: 'pending', text: ['五月的第二個星期天是母親節，我一大早就起床，想偷偷幫媽媽做早餐。',
+      '我把蛋打進碗裡，結果蛋殼也掉了進去，我趕快用湯匙一片一片撈起來。煎蛋的時候，鍋子發出滋滋的聲音，我嚇得往後退了一步。雖然蛋煎得有一點焦，可是聞起來好香，我把它小心的放在白盤子上。'] },
+    6: { g: 'redo', note: '跌倒的時候，你心裡在想什麼？可以多寫一點。', text: ['運動會那天，我代表班上跑大隊接力。站在起跑線的時候，我的心跳得好快，手心直流汗。',
+      '輪到我的時候，我接到棒子就一直往前衝。跑到一半，我的鞋帶鬆掉了，我跌倒在跑道上，膝蓋好痛。同學都在旁邊幫我加油。'] },
+  },
+
   demoClass() {
     const t = TOPICS.find(x => x.id === 'm1'), band = 'mid', now = Date.now();
     let seed = 20261222;
@@ -339,6 +350,8 @@ const Insight = {
         const tw = tp.reduce((a, b) => a + b, 0);
         st.room.chats.forEach((_, i) => { st.paraTime[i] = Math.round(t4 * 60000 * tp[i] / tw); });
         st.room.idx = stage === 5 ? P : upto; st.room.started = true;
+        const dp = stage === 4 && this.DEMO_PARAS[seat];
+        if (dp) { st.room.paper = dp.text.slice(); st.room.idx = dp.text.length - 1; st.room.ready = dp.text.map(() => true); }
       }
       st.counts = { turns, helps, cheats };
       let w = words;
@@ -367,6 +380,13 @@ const Insight = {
         st.req[4] = { round: 1, at: now - (8 + idx % 6) * 60000 };
         if (seat === 15) rv[4] = [{ time: ago(4), round: 1, decision: 'redo', score: 3, comment: '日記寫得很清楚！第 3 段最後少了句號，改好再交給老師。' }];
         else if (seat !== 24 && seat !== 28) rv[4] = [{ time: ago(3 + idx % 4), round: 1, decision: 'ok', score: 3 + Math.floor(rnd() * 3), comment: POS[4][Math.floor(rnd() * POS[4].length)] }];
+      }
+      // 寫作室每一段的審核：寫完的都同意了；進行中的看 DEMO_PARAS（不用 rnd()，才不會改變其他示範數字）
+      const dp = stage === 4 && this.DEMO_PARAS[seat], nPara = stage === 5 ? st.s3.paras.length : dp ? dp.text.length : 0;
+      for (let i = 0; i < nPara; i++) {
+        const at = 34 - i * 6 - idx % 4, cur = dp && i === nPara - 1;
+        st.req[41 + i] = { round: 1, at: now - at * 60000 };
+        if (!cur || dp.g === 'redo') rv[41 + i] = [{ time: ago(at - 2), round: 1, decision: cur ? 'redo' : 'ok', score: cur ? 3 : 4 + (seat + i) % 2, comment: cur ? dp.note : PARA_COMMENTS[(seat + i) % 2] }];
       }
       if (Object.keys(rv).length) reviews[seat + '|m1'] = rv;
       row.state = JSON.stringify(st);

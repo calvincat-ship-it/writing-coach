@@ -3,9 +3,9 @@
 > 收工時 Claude 更新這裡；開工時 Claude 先讀這裡。跟程式碼一起 git 同步。
 
 ## 最後更新
-- 時間：2026-12-22 早上
+- 時間：2026-12-22 上午
 - 機器：桌機
-- 版本：**v1.51**（12-22 早上在桌機本機 commit；是否已推上線看 `git status`）
+- 版本：**v1.52**（v1.51、v1.52 都是 12-22 在桌機本機 commit；是否已推上線看 `git status`）
 - 線上版：https://calvincat-ship-it.github.io/writing-coach/ （main 分支根目錄；repo calvincat-ship-it/writing-coach，公開）
 
 ## 緣起
@@ -20,10 +20,12 @@
 - v1.40 🔊 朗讀（speechSynthesis）、🎤 語音輸入（SpeechRecognition）、🔍 自己檢查一下（`js/revise.js`）、📚 班級作品牆（`js/wall.js`，`#wall`）。
 - v1.50 老師審核（`js/review.js`）：學生每站「📮 送給老師看」，老師給 ⭐1～5＋意見，同意才前進；以送出次數 round 判斷待審。班級設定可開關「老師審核」「AI 小教練」。
 - v1.51 連上後端但沒有設定 AI 金鑰時（`noKey()`）：寫作室改用 `Offline.ai` 的內建規則提問，不呼叫後端 AI；「🌟 請小教練看作文」不顯示。已用真的 `Code.gs` 跑在模擬 Google 服務上，從第一站走到交作文（AI 呼叫 0 次），有金鑰與示範模式的行為不變。
+- v1.52 老師專區最上面加 AI 總開關（`Teacher.aiCard`、`tAi`，按下即存，沿用設定裡的 `aiCoach`，`Code.gs` 不用改），取代班級設定裡的小勾選框。`noKey()` 改成 `aiOff()`：老師關閉 AI 或沒有金鑰，全站都不呼叫 AI。v1.50 的勾選框只關前三站，寫作室與看作文仍會呼叫 AI。開關只在前端判斷，已開著的學生頁面要重新整理才生效。
 
 ## 目前狀態
-- **真的 AI 暫停**：使用者 12-21 決定報告不花太多錢、AI 先不接（費用粗估：Opus 5.5 全班一篇約 11～28 美元；Haiku 5.5 不到 1 美元）。`tests/ai_eval.mjs` 是真 AI 實測腳本（每次呼叫都會花費，使用前要先徵得同意）。
-- 後端 `Code.gs` 有作品牆（wall／t_wall／sticker）與老師審核（status／t_reviews／t_review、「老師審核」工作表），只用 node 模擬測過：`node tests/gs_wall_test.js backend/Code.gs`、`node tests/gs_review_test.js backend/Code.gs`（全過）。**尚未實際部署 Apps Script 實測。**
+- **老師 12-22 已部署後端並設定 AI 金鑰**（真的 AI 品質、費用與試算表寫入都還沒有實測回報）。
+- 測試一律不呼叫真的 AI：使用者 12-21 決定報告不花太多錢、AI 先不接（費用粗估：Opus 5.5 全班一篇約 11～28 美元；Haiku 5.5 不到 1 美元）。`tests/ai_eval.mjs` 是真 AI 實測腳本（每次呼叫都會花費，使用前要先徵得同意）。
+- 後端 `Code.gs` 有作品牆（wall／t_wall／sticker）與老師審核（status／t_reviews／t_review、「老師審核」工作表），只用 node 模擬測過：`node tests/gs_wall_test.js backend/Code.gs`、`node tests/gs_review_test.js backend/Code.gs`（全過）。**老師 12-22 已部署，審核與作品牆尚未在真的 Google 環境測過。**
 - 示範模式（無後端）全部功能在瀏覽器測過，桌機與手機寬度皆可。
 
 ## 換機
@@ -31,7 +33,7 @@
 - 本機預覽：repo 內 `.claude/launch.json`（`writing-coach`，port 5178），或 `node serve.js`；需要 node。
 
 ## 下一步
-- 老師 12-22 開始部署後端：先前誤用 Excel 檔，已改指引到 Google 試算表（https://sheets.new），部署說明也補上提醒。`Code.gs` 內容從 v1.50 起沒有變。可以先不設 AI 金鑰。部署完要實測老師審核與作品牆。
+- 後端已部署（`Code.gs` 內容從 v1.50 起沒有變，不用重貼）。接著要在真的後端實測：AI 開關、老師審核、作品牆。
 - 若要接 AI：先用 Haiku 5.5 實測品質與費用（徵得同意），再考慮「AI 先初審、老師一鍵確認」以減輕審核負擔（28 人 × 4 站 ≈ 112 次／篇）。
 
 ## 待決問題

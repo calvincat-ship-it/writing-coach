@@ -661,6 +661,14 @@ table.heat.mini { margin-bottom: 10px; }
 .tog { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .tog input { width: 20px; height: 20px; flex: none; }
 .tog small { color: var(--sub); }
+/* 老師專區：AI 總開關 */
+.ai-sw { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.ai-sw h2 { margin: 0 0 4px; } .ai-sw p { margin: 0; }
+.sw { flex: none; position: relative; width: 84px; height: 40px; border: 0; border-radius: 20px; background: #66717d; color: #fff; font: inherit; font-weight: 700; cursor: pointer; transition: background .2s; }
+.sw i { position: absolute; top: 4px; left: 4px; width: 32px; height: 32px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .2s; }
+.sw span { position: absolute; top: 0; right: 14px; line-height: 40px; }
+.sw[aria-checked="true"] { background: #1f8a4c; } .sw[aria-checked="true"] i { left: 48px; } .sw[aria-checked="true"] span { right: auto; left: 16px; }
+.sw:focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px; } .sw:disabled { opacity: .6; cursor: wait; }
 .gate-cells { display: inline-flex; gap: 3px; }
 .gate-cells i { font-style: normal; font-size: 12px; border-radius: 6px; padding: 1px 4px; background: var(--bg); color: #9aa8a5; }
 .gate-cells .g-ok { background: #E3F5EA; color: #1f7a4c; }

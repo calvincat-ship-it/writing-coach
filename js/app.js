@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.51';
+const APP_VERSION = 'v1.52';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nl2br = s => esc(s).replace(/\n/g, '<br>');
@@ -235,12 +235,12 @@ function sync(now) {
 }
 
 /* ---------- AI 呼叫 ---------- */
-// 已連上後端但老師沒設 AI 金鑰：寫作室改用內建規則提問（和示範模式同一套），不呼叫 AI
-function noKey() { return !API.demo && App.aiReady === false; }
+// 老師關閉 AI，或還沒設 AI 金鑰：完全不呼叫 AI，寫作室改用內建規則提問（和示範模式同一套）
+function aiOff() { return !aiOn(); }
 
 async function askAI(task, data) {
   const st = App.state;
-  if (noKey()) { await sleep(500 + Math.random() * 500); return Offline.ai(task, data, st); }
+  if (aiOff()) { await sleep(500 + Math.random() * 500); return Offline.ai(task, data, st); }
   const r = await API.call('ai', { task, seat: st.seat, aid: st.aid, data: Object.assign({ title: st.title, desc: st.desc, band: st.band }, data) });
   return r.data;
 }
@@ -547,7 +547,7 @@ function viewRoom() {
         ${allFilled ? `<div id="reviseBox">${(reviseSnapshot(st), reviseHTML(st))}</div>` : ''}
         ${r.review ? `<div class="review-card">${reviewHTML(r.review)}</div>` : ''}
         <div class="paper-foot">
-          ${noKey() ? '' : `<button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>`}
+          ${aiOff() ? '' : `<button class="btn orange" data-act="review" ${allFilled && !App.busy ? '' : 'disabled'}>${App.busy === 'review' ? '<span class="spinner"></span>小教練看作文中…' : '🌟 請小教練看作文'}</button>`}
           <button class="btn" data-act="submit" ${allFilled ? '' : 'disabled'}>${gateOn() ? '📮 交給老師看' : '📤 交給老師'}</button>
           <button class="btn plain" data-act="download" ${words ? '' : 'disabled'}>💾 下載</button>
         </div>
@@ -686,7 +686,7 @@ async function toPaper() {
   chatOf(i).push({ who: 'sys', text: `✅ 第 ${i + 1} 段已經送到稿紙！` });
   r.idx++;
   if (r.idx >= paras().length) {
-    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，' + (noKey() ? '照「🔍 自己檢查一下」改一改。' : '改一改，再按「🌟 請小教練看作文」。') });
+    chatOf(i).push({ who: 'sys', text: '🎉 全部段落都寫好了！到稿紙從頭讀一遍，' + (aiOff() ? '照「🔍 自己檢查一下」改一改。' : '改一改，再按「🌟 請小教練看作文」。') });
     if (window.innerWidth <= 960) App.pane = 'paper';
     sync(true); render();
   } else {
@@ -894,7 +894,7 @@ document.addEventListener('keydown', e => {
    老師專區
    ====================================================================== */
 const Teacher = {
-  pin: sessionStorage.getItem('wc_pin') || '', authed: false, rows: [], cfg: null, sheetUrl: '', loading: false,
+  pin: sessionStorage.getItem('wc_pin') || '', authed: false, rows: [], cfg: null, sheetUrl: '', loading: false, aiReady: true,
 
   async show() {
     $('#app').className = '';
@@ -907,7 +907,7 @@ const Teacher = {
     try {
       const r = await API.call('t_login', { pin: this.pin });
       this.authed = true; this.sheetUrl = r.sheetUrl || ''; sessionStorage.setItem('wc_pin', this.pin);
-      const c = await API.call('config'); this.cfg = c.config;
+      const c = await API.call('config'); this.cfg = c.config; this.aiReady = c.aiReady !== false;
       await this.load(true);
     } catch (e) {
       this.authed = false; if (!silent) toast('⚠ ' + e.message, 4000);
@@ -928,18 +928,29 @@ const Teacher = {
     const studentLink = API.url ? `${location.origin}${location.pathname}?api=${encodeURIComponent(API.url)}` : '';
     let html = `<div class="card"><h1>老師專區</h1>
       ${API.demo ? `<p>目前是 <b>示範模式</b>：AI 回應由內建規則產生，學生作品只存在這台電腦。要讓全班使用真的 AI 並收回作文，請先依「部署說明」建立 Apps Script 後端，再把網址貼在下面。</p>`
-        : `<p>已連線到後端。學生用下面的連結打開，就會連到你的試算表與 AI。</p>`}
+        : `<p>已連線到後端。學生用下面的連結打開，就會連到你的試算表。</p>`}
       <div class="form-row"><span>後端網址</span><div class="copy-box"><input type="url" id="apiUrl" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(API.url)}">
         <button class="btn sm" data-act="tConnect">${API.demo ? '連線' : '更新'}</button>${API.demo ? '' : '<button class="btn plain sm" data-act="tDisconnect">改回示範</button>'}</div></div>
       ${studentLink ? `<div class="form-row"><span>學生連結</span><div class="copy-box"><input type="text" readonly id="stuLink" value="${esc(studentLink)}"><button class="btn ghost sm" data-act="tCopy">複製</button></div></div>` : ''}
     </div>`;
     if (!API.demo && !this.authed) {
-      html += `<div class="card"><h2>輸入教師密碼</h2><p class="muted small">在試算表選單「寫作教練 → 設定教師密碼」設定的那一組。</p>
+      html += `<div class="card"><h2>輸入教師密碼</h2><p class="muted small">在試算表選單「寫作教練 → 設定教師密碼」設定的那一組。登入後可以開關 AI、指派題目、審核作品。</p>
         <div class="copy-box"><input type="password" id="pinInput" placeholder="教師密碼"><button class="btn" data-act="tLogin">進入</button></div></div>`;
       m.innerHTML = html; return;
     }
-    html += `${Review.queueCard(this)}<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${Insight.card(this)}${this.tableCard()}`;
+    html += `${this.aiCard()}${Review.queueCard(this)}<div class="t-grid">${this.cfgCard()}${this.kpiCard()}</div>${Insight.card(this)}${this.tableCard()}`;
     m.innerHTML = html;
+  },
+
+  /* AI 總開關：按下去就存，不用再按「儲存設定」 */
+  aiCard() {
+    const key = this.aiReady !== false, on = key && (this.cfg || {}).aiCoach !== false;
+    const title = !key ? '還沒設定 AI 金鑰' : on ? 'AI 開啟中' : 'AI 已關閉';
+    const text = !key ? '目前不會呼叫 AI，寫作室由內建規則提問。要使用 AI，請到試算表選單「寫作教練 → ① 設定 AI 金鑰」，再重新整理這一頁。'
+      : on ? `學生可以請 AI 評論、分析和看作文，寫作室由 AI 提問。${API.demo ? '示範模式的回應由內建規則產生，沒有費用。' : '每次使用都會從你的金鑰計費。'}`
+      : `學生看不到 AI 評論和「請小教練看作文」，寫作室改由內建規則提問，不會呼叫 AI。${API.demo ? '' : '金鑰還留著，隨時可以再開啟。'}`;
+    return `<div class="card ai-sw ${on ? 'on' : 'off'}"><div><h2>🤖 ${title}</h2><p class="small muted">${text}</p></div>
+      ${key ? `<button class="sw" role="switch" aria-checked="${on}" aria-label="AI 功能" data-act="tAi" data-v="${on ? 0 : 1}"><i></i><span>${on ? '開' : '關'}</span></button>` : ''}</div>`;
   },
 
   cfgCard() {
@@ -948,7 +959,6 @@ const Teacher = {
     return `<div class="card"><h2>班級與題目設定</h2>
       <div class="form-row"><span>班級名稱</span><input type="text" id="cfName" value="${esc(c.className)}" placeholder="例如：四年忠班"></div>
       <div class="form-row"><span>老師審核</span><label class="tog"><input type="checkbox" id="cfGate" ${gateOn(c) ? 'checked' : ''}> 學生每一站都要老師同意，才能到下一站</label></div>
-      <div class="form-row"><span>AI 小教練</span><label class="tog"><input type="checkbox" id="cfAi" ${c.aiCoach !== false ? 'checked' : ''}> 學生可以請 AI 小教練評論與分析<small>（沒有設定 AI 金鑰時會自動隱藏，寫作室改用內建規則提問）</small></label></div>
       <div class="form-row"><span>年段</span><select id="cfBand"><option value="mid" ${c.band === 'mid' ? 'selected' : ''}>中年級（三、四年級）</option><option value="high" ${c.band === 'high' ? 'selected' : ''}>高年級（五、六年級）</option></select></div>
       <div class="form-row"><span>座號人數</span><input type="number" id="cfSeats" min="1" max="40" value="${c.seats}"></div>
       <h3>指派的題目</h3>
@@ -1034,6 +1044,16 @@ const Teacher = {
       Teacher.readCfg(); Teacher.cfg.assignments.push({ id: 'c' + Date.now().toString(36), title, desc: $('#cfDesc').value.trim(), bank: '' }); Teacher.draw();
     },
     tDelAsg: a => { Teacher.readCfg(); Teacher.cfg.assignments.splice(+a.dataset.i, 1); Teacher.draw(); },
+    tAi: async a => {
+      const on = a.dataset.v === '1'; a.disabled = true; Teacher.readCfg();
+      try {
+        const cur = await API.call('config');   // 以已儲存的設定為底，只改 AI 開關，不會把還沒按「儲存設定」的修改一起存進去
+        const r = await API.call('t_setconfig', { pin: Teacher.pin, config: Object.assign({}, cur.config, { aiCoach: on }) });
+        App.cfg = r.config; Teacher.cfg.aiCoach = r.config.aiCoach !== false; Teacher.aiReady = cur.aiReady !== false;
+        toast((on ? '✅ AI 已開啟' : '✅ AI 已關閉') + '，學生重新整理網頁後生效', 4000);
+      } catch (e) { toast('⚠ ' + e.message, 4000); }
+      Teacher.draw();
+    },
     tSaveCfg: async () => {
       Teacher.readCfg();
       try { const r = await API.call('t_setconfig', { pin: Teacher.pin, config: Teacher.cfg }); Teacher.cfg = r.config; App.cfg = r.config; toast('✅ 設定已儲存'); Teacher.draw(); }
@@ -1069,7 +1089,7 @@ const Teacher = {
     const band = $('#cfBand') ? $('#cfBand').value : c.band;
     if (band !== c.band) c.assignments = c.assignments.filter(a => !a.bank || TOPICS.find(t => t.id === a.bank).band === band);
     this.cfg = { className: $('#cfName') ? $('#cfName').value.trim() : c.className, band, seats: $('#cfSeats') ? +$('#cfSeats').value || 30 : c.seats, assignments: c.assignments || [],
-      gate: $('#cfGate') ? $('#cfGate').checked : gateOn(c), aiCoach: $('#cfAi') ? $('#cfAi').checked : c.aiCoach !== false };
+      gate: $('#cfGate') ? $('#cfGate').checked : gateOn(c), aiCoach: c.aiCoach !== false };
   },
 };
 

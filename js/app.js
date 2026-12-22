@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.58';
+const APP_VERSION = 'v1.59';
 const BACKEND_LATEST = 3;   // 最新的後端版本，和 Code.gs 的 BACKEND_VER 一起改（老師專區首頁顯示用）
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -506,6 +506,7 @@ async function runStageAI(n, kind) {
     if (kind === 'comment') { s.comment = data; s.comments++; } else { s.analysis = data; }
     sync();
   } catch (e) { toast('⚠ ' + e.message, 4000); }
+  if (App.state !== st) return;   // 等回應時已經換人：不要動到下一位學生的畫面
   App.busy = '';
   refreshCoach(n);
 }
@@ -662,12 +663,15 @@ async function openParagraph() {
   const st = App.state, r = st.room;
   if (r.idx >= paras().length) return;
   App.busy = 'room_turn'; refreshChat();
+  let msg;
   try {
     const d = await askAI('room_turn', roomPayload(''));
-    chatOf(r.idx).push({ who: 'ai', text: d.reply, focus: '' });
+    msg = { who: 'ai', text: d.reply, focus: '' };
   } catch (e) {
-    chatOf(r.idx).push({ who: 'warn', text: '小教練暫時連不上：' + e.message + '。你可以先在稿紙上寫，或等一下按「💡 提示」再試。' });
+    msg = { who: 'warn', text: '小教練暫時連不上：' + e.message + '。你可以先在稿紙上寫，或等一下按「💡 提示」再試。' };
   }
+  if (App.state !== st) return;   // 等回應時已經換人：不要動到下一位學生的畫面
+  chatOf(r.idx).push(msg);
   App.busy = ''; sync(); refreshChat();
 }
 
@@ -692,6 +696,7 @@ async function sendMsg(isHint) {
     list.push({ who: 'ai', text: d.reply, focus: d.focus || '' });
     if (d.ready) r.ready[i] = true;
   } catch (e) { list.push({ who: 'warn', text: '小教練暫時連不上：' + e.message }); }
+  if (App.state !== st) return;   // 等回應時已經換人：不要動到下一位學生的畫面
   App.busy = ''; sync(); refreshChat();
   const b = $('#msgInput'); if (b && window.innerWidth > 960) b.focus();
 }
@@ -750,6 +755,7 @@ async function runReview() {
     r.review = await askAI('review', { genreLabel: genreLabel(st.s2.genre, st.s2.sub, st.band), essayTitle: r.essayTitle, essay, words: countChars(essay) });
     sync(true);
   } catch (e) { toast('⚠ ' + e.message, 4000); }
+  if (App.state !== st) return;   // 等回應時已經換人：不要動到下一位學生的畫面
   App.busy = ''; render();
 }
 
@@ -831,7 +837,7 @@ const ACTIONS = {
     sync(true); render(); window.scrollTo(0, 0);
     syncReviews().then(ch => { if (ch) onReviewChange(); });
   },
-  home: () => { saveLocal(); App.state = null; LS.del('wc_current'); App.pick.aid = ''; render(); },
+  home: () => { saveLocal(); App.state = null; App.busy = ''; LS.del('wc_current'); App.pick.aid = ''; render(); },
   goto: a => { const n = +a.dataset.n; if (n === 4 && App.state.stage === 5) { App.state.stage = 4; render(); return; } enterStage(n); },
   mark: a => {
     const s = App.state.s1, i = +a.dataset.i; s.marks[i] = !s.marks[i];

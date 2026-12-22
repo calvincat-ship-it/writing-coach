@@ -217,16 +217,18 @@ const Review = {
   starPick() { const s = this.cur ? this.cur.score : 0; return [1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= s ? 'on' : ''}" data-act="tStar" data-v="${i}" aria-label="${i} 顆星">${i <= s ? '⭐' : '☆'}</button>`).join(''); },
 
   async decide(T, decision) {
-    const c = this.cur; if (!c) return;
+    const c = this.cur; if (!c || c.sending) return;   // 送出中再按一次不重複送
     const comment = ($('#rvComment') || {}).value || '';
     if (decision === 'redo' && !comment.trim()) return toast('請學生修改時，請寫一句意見，讓學生知道要改哪裡', 3500);
     const [seat, aid] = c.key.split('|');
+    c.sending = true;
     try {
       const r = await API.call('t_review', { pin: T.pin, seat, aid, stage: c.n, decision, score: c.score, comment: comment.trim(), round: c.round });
       T.reviews = T.reviews || {}; (T.reviews[c.key] = T.reviews[c.key] || {})[c.n] = r.list || [];
-      $('#modal').hidden = true; this.cur = null; T.draw();
+      if (this.cur === c) { $('#modal').hidden = true; this.cur = null; }   // 等待時已經打開另一件，就不要關掉它
+      T.draw(); T.refresh();   // 送出一件就更新一次
       toast(decision === 'ok' ? `✅ 已同意 ${seat} 號的${gateName(c.n)}` : `🔁 已請 ${seat} 號再修改`);
-    } catch (e) { toast('⚠ ' + e.message, 4000); }
+    } catch (e) { c.sending = false; toast('⚠ ' + e.message, 4000); }
   },
 
   /* 單一學生紀錄裡的審核歷程 */

@@ -673,6 +673,7 @@ table.heat.mini { margin-bottom: 10px; }
 .t-tab em { font-style: normal; min-width: 22px; height: 22px; line-height: 22px; padding: 0 6px; border-radius: 99px; background: #D13B40; color: #fff; font-size: 13px; text-align: center; }
 .t-tab em.dot { min-width: 10px; width: 10px; height: 10px; padding: 0; background: var(--orange); }
 .z-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 2px 14px; }
+.z-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; } .auto-note { font-size: 14px; color: var(--sub); font-variant-numeric: tabular-nums; } .auto-note.bad { color: #a33b00; font-weight: 700; }
 .ver-tag { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; } .ver-tag span { border: 1px solid var(--line); border-radius: 99px; padding: 3px 12px; background: #fff; } .ver-tag .old { background: #fff4e5; border-color: #f0b56a; color: #8a4b00; }
 .z-head h1 { margin: 0; } .z-head p { margin: 2px 0 0; }
 .t-grid > .card + .card { margin-top: 0; } .card + .t-grid, .t-grid + .card { margin-top: 14px; }

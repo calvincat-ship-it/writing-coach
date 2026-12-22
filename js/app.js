@@ -1,7 +1,7 @@
 /* 寫作引導小教練：學生端＋老師專區 */
 'use strict';
 
-const APP_VERSION = 'v1.57';
+const APP_VERSION = 'v1.58';
 const BACKEND_LATEST = 3;   // 最新的後端版本，和 Code.gs 的 BACKEND_VER 一起改（老師專區首頁顯示用）
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -944,6 +944,7 @@ document.addEventListener('keydown', e => {
    ====================================================================== */
 const Teacher = {
   pin: sessionStorage.getItem('wc_pin') || '', authed: false, rows: [], cfg: null, saved: '', sheetUrl: '', loading: false, aiReady: true,
+  AUTO_SEC: 30, seq: 0, polling: 0, pollAt: 0, at: 0, fail: '', stale: false, autoStop: false,   // 自動更新，見 tick()
 
   /* 分區：網址 #teacher＝首頁，#teacher/settings 等＝其他區；登入前只有首頁 */
   ZONES: [['home', '🏠', '首頁'], ['settings', '⚙️', '設定'], ['review', '📮', '審核'], ['monitor', '📊', '分析監控'], ['works', '📚', '作品']],
@@ -965,7 +966,7 @@ const Teacher = {
     this.loading = true;
     try {
       const r = await API.call('t_login', { pin: this.pin });
-      this.authed = true; this.sheetUrl = r.sheetUrl || ''; sessionStorage.setItem('wc_pin', this.pin);
+      this.authed = true; this.autoStop = false; this.sheetUrl = r.sheetUrl || ''; sessionStorage.setItem('wc_pin', this.pin);
       const c = await API.call('config'); this.setCfg(c.config); this.aiReady = c.aiReady !== false; this.ver = App.ver = c.ver || 1;
       await this.load(true);
     } catch (e) {
@@ -981,16 +982,64 @@ const Teacher = {
   dirty() { return !!this.cfg && this.cfgKey(this.cfg) !== this.saved; },
   saveState() { return this.dirty() ? '<b class="dirty">● 有修改還沒儲存</b>' : '<span class="muted">✓ 設定都已儲存</span>'; },
 
-  async load(quiet) {
-    try { const r = await API.call('t_list', { pin: this.pin }); this.rows = r.rows || []; }
-    catch (e) { if (!quiet) toast('⚠ ' + e.message, 4000); }
-    try { const w = await API.call('wall'); this.wall = w.pub || []; } catch (e) { this.wall = this.wall || []; }
-    try { const rv = await API.call('t_reviews', { pin: this.pin }); this.reviews = rv.reviews || {}; } catch (e) { this.reviews = this.reviews || {}; }
+  /* auto＝自動更新：不讀作品牆，有一項讀不到就整份不用（免得把審核過的又列成待審） */
+  async load(quiet, auto) {
+    const my = ++this.seq, p = { pin: this.pin }, g = {}; let err = '';
+    this.polling++; this.pollAt = Date.now(); this.autoNote();
+    try { g.rows = (await API.call('t_list', p)).rows || []; }
+    catch (e) { err = e.message; if (!quiet) toast('⚠ ' + err, 4000); }
+    if (!auto) try { g.wall = (await API.call('wall')).pub || []; } catch (e) { /* 舊後端沒有作品牆 */ }
+    if (!err) try { g.reviews = (await API.call('t_reviews', p)).reviews || {}; } catch (e) { if (auto) err = e.message; }
+    this.polling--;
+    if (my !== this.seq) return false;   // 讀取的時候又送出審核或重新讀取：這一份是舊的，不用
+    this.at = Date.now(); this.fail = err;
+    if (/密碼/.test(err)) this.autoStop = true;   // 密碼換了就停，一直試會被後端當成猜密碼而鎖住
+    if (!(auto && err)) Object.assign(this, g);
+    this.wall = this.wall || []; this.reviews = this.reviews || {};
+    return !err;
   },
+
+  /* ---------- 自動更新：審核區、分析監控區每 30 秒一次 ----------
+     開著視窗（正在審核、看學生紀錄）、正在選題目、網頁在背景時暫停；結束後若已超過 30 秒，就馬上更新 */
+  autoOn() { const z = this.zone(); return (z === 'review' || z === 'monitor') && location.hash.startsWith('#teacher') && !!$('#tmain') && this.open() && !this.loading; },
+  autoBusy() { const a = document.activeElement; return document.hidden || !$('#modal').hidden || !!(a && a.closest('#tmain select, #tmain input, #tmain textarea')); },
+  tick() {
+    if (!this.autoOn()) return;
+    const reading = this.polling > 0 && Date.now() - this.pollAt < 60000;   // 超過一分鐘沒回應就當作斷線，再試一次
+    if (!this.autoBusy()) {
+      if (this.stale) this.redraw();
+      if (!reading && !this.autoStop && Date.now() - this.at >= this.AUTO_SEC * 1000) this.refresh();
+    }
+    this.autoNote();
+  },
+  async refresh() {
+    const sig = () => JSON.stringify([this.rows, this.reviews]), before = sig();
+    await this.load(true, true);
+    if (sig() !== before) this.stale = true;
+    if (this.stale && this.autoOn() && !this.autoBusy()) this.redraw();
+    this.autoNote();
+  },
+  /* 重畫時保留捲動位置和鍵盤焦點 */
+  redraw() {
+    const y = window.scrollY, a = document.activeElement, d = a && a.closest('#tmain') ? a.dataset : {};
+    const sel = d.act ? `#tmain [data-act="${d.act}"]` + ['k', 'n'].map(x => d[x] ? `[data-${x}="${CSS.escape(d[x])}"]` : '').join('') : '';
+    const left = [...document.querySelectorAll('#tmain .tbl-wrap')].map(e => e.scrollLeft);
+    this.draw();
+    document.querySelectorAll('#tmain .tbl-wrap').forEach((e, i) => { e.scrollLeft = left[i] || 0; });
+    const f = sel && $(sel); if (f) f.focus({ preventScroll: true });
+    window.scrollTo(0, y);
+  },
+  autoText() {
+    if (this.autoStop) return '⚠ 自動更新已停止：教師密碼不正確，請登出後重新登入';
+    if (this.polling > 0) return '更新中…';
+    const z = n => String(n).padStart(2, '0'), t = new Date(this.at);
+    return (this.fail ? `⚠ 更新失敗，${this.AUTO_SEC} 秒後再試` : `每 ${this.AUTO_SEC} 秒自動更新`) + (this.at ? `・${this.fail ? '剛才' : '上次'} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())}` : '');
+  },
+  autoNote() { const e = $('#autoNote'), t = this.autoText(); if (e && e.textContent !== t) { e.textContent = t; e.classList.toggle('bad', this.autoStop || !!this.fail); } },
 
   draw() {
     const m = $('#tmain'); if (!m) return;
-    const z = this.zone();
+    const z = this.zone(); this.stale = false;
     $('#ttop').innerHTML = `${API.demo ? '<span class="chip demo">示範模式</span>' : this.authed ? `<span class="chip">已登入${this.cfg && this.cfg.className ? '：' + esc(this.cfg.className) : ''}</span>` : ''}
       ${this.open() && this.sheetUrl ? `<a class="link-btn" href="${esc(this.sheetUrl)}" target="_blank" rel="noopener">開啟試算表</a>` : ''}
       ${!API.demo && this.authed ? '<button class="link-btn" data-act="tLogout">登出</button>' : ''}<a class="link-btn" href="#" data-act="tBack">← 回學生畫面</a>`;
@@ -1008,7 +1057,7 @@ const Teacher = {
   },
 
   zoneHead(title, note, refresh, extra = '') {
-    return `<div class="z-head"><div><h1>${title}</h1><p class="muted">${note}</p></div>${refresh ? '<button class="btn ghost sm" data-act="tRefresh">↻ 重新整理</button>' : ''}${extra}</div>`;
+    return `<div class="z-head"><div><h1>${title}</h1><p class="muted">${note}</p></div>${refresh ? `<div class="z-tools">${refresh === 'auto' ? `<span class="auto-note ${this.autoStop || this.fail ? 'bad' : ''}" id="autoNote">${this.autoText()}</span>` : ''}<button class="btn ghost sm" data-act="tRefresh">↻ 重新整理</button></div>` : ''}${extra}</div>`;
   },
 
   /* 首頁右上角的版本：網頁版本隨時看得到；後端版本要登入後才知道 */
@@ -1047,12 +1096,12 @@ const Teacher = {
 
   /* ---------- 審核區 ---------- */
   reviewZone() {
-    return `${this.zoneHead('審核區', '看學生送來的每一站，給意見，決定能不能往下走', true)}${Review.queueCard(this)}${Review.statusCard(this)}`;
+    return `${this.zoneHead('審核區', '看學生送來的每一站，給意見，決定能不能往下走', 'auto')}${Review.queueCard(this)}${Review.statusCard(this)}`;
   },
 
   /* ---------- 分析監控區 ---------- */
   monitorZone() {
-    return `${this.zoneHead('分析監控區', '全班寫到哪裡、花多少時間、誰需要幫忙', true)}${this.kpiCard()}${Insight.card(this)}${this.tableCard()}`;
+    return `${this.zoneHead('分析監控區', '全班寫到哪裡、花多少時間、誰需要幫忙', 'auto')}${this.kpiCard()}${Insight.card(this)}${this.tableCard()}`;
   },
 
   /* ---------- 作品區：已繳交的作文、作品牆、匯出 ---------- */
@@ -1167,7 +1216,7 @@ const Teacher = {
       if (Teacher.authed && location.hash === '#teacher') location.hash = '#teacher/review';   // 登入後直接到審核區
     },
     tLogout: () => { sessionStorage.removeItem('wc_pin'); Object.assign(Teacher, { pin: '', authed: false, rows: [], reviews: {}, cfg: null, saved: '', sheetUrl: '' }); location.hash = '#teacher'; Teacher.draw(); },
-    tRefresh: async a => { a.disabled = true; await Teacher.load(false); Teacher.draw(); toast('已更新'); },
+    tRefresh: async a => { a.disabled = true; const ok = await Teacher.load(false); Teacher.draw(); if (ok) toast('已更新'); },
     tAddBank: () => { const id = $('#cfBank').value, t = TOPICS.find(x => x.id === id); if (!t) return; Teacher.readCfg(); Teacher.cfg.assignments.push({ id: t.id, title: t.title, desc: t.desc, bank: t.id }); Teacher.draw(); },
     tAddOwn: () => {
       const title = $('#cfTitle').value.trim(); if (!title) return toast('請輸入題目');
@@ -1271,4 +1320,6 @@ async function route() {
 
 API.init();
 window.addEventListener('hashchange', route);
+setInterval(() => Teacher.tick(), 1000);
+document.addEventListener('visibilitychange', () => Teacher.tick());
 route();

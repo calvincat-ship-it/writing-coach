@@ -210,6 +210,7 @@ textarea { resize: vertical; min-height: 70px; }
 .teacher h1 { font-size: 24px; }
 .t-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .form-row { display: grid; grid-template-columns: 7em 1fr; gap: 8px 10px; align-items: center; margin-bottom: 10px; }
+.asg .btn { flex: none; white-space: nowrap; }
 .asg { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; }
 .copy-box { display: flex; gap: 8px; align-items: center; }
 .copy-box input, .copy-box select { flex: 1; min-width: 0; }
@@ -661,6 +662,39 @@ table.heat.mini { margin-bottom: 10px; }
 .tog { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .tog input { width: 20px; height: 20px; flex: none; }
 .tog small { color: var(--sub); }
+/* 老師專區：分區 */
+.t-top { position: static; border-bottom: 0; }
+.t-nav { position: sticky; top: 0; z-index: 20; display: flex; gap: 6px; padding: 8px 18px; background: var(--card); border-bottom: 1px solid var(--line); }
+.t-tab { flex: 1 1 0; max-width: 190px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; border-radius: 12px; color: var(--sub); font-weight: 700; font-size: 16px; text-decoration: none; white-space: nowrap; position: relative; }
+.t-tab i { font-style: normal; } .t-tab:not(.locked):hover { background: var(--bg); }
+.t-tab.on, .t-tab.on:hover { background: var(--teal-l); color: var(--teal-d); }
+.t-tab.locked { color: #8a9794; font-weight: 500; cursor: not-allowed; }
+.t-tab:focus-visible { outline: 3px solid var(--blue); outline-offset: 1px; }
+.t-tab em { font-style: normal; min-width: 22px; height: 22px; line-height: 22px; padding: 0 6px; border-radius: 99px; background: #D13B40; color: #fff; font-size: 13px; text-align: center; }
+.t-tab em.dot { min-width: 10px; width: 10px; height: 10px; padding: 0; background: var(--orange); }
+.z-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 2px 14px; }
+.z-head h1 { margin: 0; } .z-head p { margin: 2px 0 0; }
+.t-grid > .card + .card { margin-top: 0; } .card + .t-grid, .t-grid + .card { margin-top: 14px; }
+.t-grid h3 { margin: 18px 0 6px; } .teacher a.btn { text-decoration: none; }
+.t-login input { font-size: 17px; }
+.save-bar { position: sticky; bottom: 10px; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 12px 22px; }
+.save-bar .dirty { color: #9a4a00; }
+.gate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; margin-top: 12px; }
+.gate-one { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 8px 12px; }
+.gate-one:hover { border-color: var(--teal); } .gate-one > b { min-width: 3.4em; } .gate-one small { flex-basis: 100%; }
+@media (max-width: 560px) {
+  .t-nav { gap: 2px; padding: 6px 6px; } .t-tab { flex-direction: column; gap: 0; padding: 6px 2px; font-size: 13px; }
+  .t-tab em { position: absolute; top: 2px; right: 8px; } .t-top .brand { font-size: 17px; }
+}
+/* 老師專區：換班與備份 */
+.btn.danger { background: #B3261E; box-shadow: 0 2px 0 #7d1712; } .btn.danger:disabled { background: #b9c7c4; box-shadow: none; }
+.btn.danger.line { background: #fff; color: #B3261E; border: 1.5px solid #B3261E; box-shadow: none; } .btn.danger.line:disabled { background: #eef2f1; color: #8a9794; border-color: #d5dedc; }
+.cls-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 18px; padding: 12px 0; border-top: 1px solid var(--line); } .cls-row p { margin: 2px 0 0; }
+.cls-row .btn { min-width: 9.5em; }
+.cls-warn { background: var(--orange-l); border-radius: 12px; padding: 10px 14px; margin: 8px 0 12px; font-size: 15px; }
+.rs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; } .rs-two > div { border-radius: 12px; padding: 10px 14px; background: var(--bg); font-size: 15px; } .rs-two > div:first-child { background: #fdecea; } .rs-two ul { margin: 4px 0 0; padding-left: 1.2em; }
+.rs-steps { list-style: none; margin: 0; padding: 0; } .rs-steps li { border-top: 1px solid var(--line); padding: 12px 0; } .rs-steps .off { opacity: .45; } .rs-steps input[type=text] { max-width: 10em; }
+@media (max-width: 560px) { .cls-row, .rs-two { grid-template-columns: 1fr; } }
 /* 老師專區：學生 QR code */
 .qr-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .qr-row > div { flex: 1 1 220px; } .qr-row p { margin: 0 0 8px; }
 .qr-thumb { flex: none; width: 148px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; line-height: 0; }
@@ -717,3 +751,6 @@ table.heat.mini { margin-bottom: 10px; }
 .rv-chips button:hover { border-color: var(--teal); }
 .rv-form textarea { min-height: 80px; }
 @media (max-width: 700px) { .q-item { grid-template-columns: auto 1fr auto; } .q-title { display: none; } .rv-kv, .rv-row { grid-template-columns: 1fr; } }
+/* 這一站還差什麼（老師審核、下一站按鈕上方） */
+.kid .todo-box:not(:empty) { background: #FFF7E3; border-radius: 14px; padding: 10px 16px; margin: 10px 0 14px; font-size: 17px; line-height: 1.7; }
+.kid .todo-box ul { margin: 2px 0 0; padding-left: 1.3em; }

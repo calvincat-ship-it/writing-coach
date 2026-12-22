@@ -9,6 +9,7 @@
  */
 
 const APP_ID = 'writing-coach';
+const BACKEND_VER = 2;   // 2＝有備份、重置、還原；老師專區用它判斷後端是不是舊版
 const SHEET_WORKS = '作品';
 const SHEET_LOG = '歷程';
 const WORK_HEADERS = ['更新時間', '座號', '題目編號', '題目', '年段', '文體', '進度', '題目分析請AI評論', '文體選擇請AI評論', '文章架構請AI評論',
@@ -78,14 +79,14 @@ function menuStatus() {
 
 /* ===================== 網頁應用程式入口 ===================== */
 function doGet() {
-  return json_({ ok: true, app: APP_ID, aiReady: !!PropertiesService.getScriptProperties().getProperty('AI_KEY') });
+  return json_({ ok: true, app: APP_ID, ver: BACKEND_VER, aiReady: !!PropertiesService.getScriptProperties().getProperty('AI_KEY') });
 }
 
 function doPost(e) {
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     switch (req.action) {
-      case 'config': return json_({ ok: true, app: APP_ID, config: getConfig_(), aiReady: !!PropertiesService.getScriptProperties().getProperty('AI_KEY') });
+      case 'config': return json_({ ok: true, app: APP_ID, ver: BACKEND_VER, config: getConfig_(), aiReady: !!PropertiesService.getScriptProperties().getProperty('AI_KEY') });
       case 'ai': return json_(handleAi_(req));
       case 'save': return json_(handleSave_(req));
       case 't_login': checkPin_(req.pin); return json_({ ok: true, sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl() });
@@ -97,6 +98,9 @@ function doPost(e) {
       case 'status': return json_({ ok: true, reviews: allReviews_()[clip_(req.seat, 4) + '|' + clip_(req.aid, 20)] || {} });
       case 't_reviews': checkPin_(req.pin); return json_({ ok: true, reviews: allReviews_() });
       case 't_review': checkPin_(req.pin); return json_({ ok: true, list: addReview_(req) });
+      case 't_backup': checkPin_(req.pin); return json_({ ok: true, backup: backup_() });
+      case 't_reset': checkPin_(req.pin); return json_({ ok: true, config: reset_(req.stamp) });
+      case 't_restore': checkPin_(req.pin); return json_({ ok: true, config: restore_(req.backup) });
       default: return json_({ ok: false, error: '未知的動作' });
     }
   } catch (err) {
@@ -111,9 +115,17 @@ function json_(obj) {
 /* ===================== 班級設定 ===================== */
 function getConfig_() {
   const raw = PropertiesService.getScriptProperties().getProperty('CONFIG');
-  const def = { className: '', band: 'mid', seats: 30, assignments: [], gate: true, aiCoach: true };
-  if (!raw) return def;
-  try { return Object.assign(def, JSON.parse(raw)); } catch (e) { return def; }
+  const def = { className: '', band: 'mid', seats: 30, assignments: [], gate: true, aiCoach: true }, epoch = { epoch: epoch_() };
+  if (!raw) return Object.assign(def, epoch);
+  try { return Object.assign(def, JSON.parse(raw), epoch); } catch (e) { return Object.assign(def, epoch); }
+}
+
+// 班級代號：「試算表代號:第幾次換班」。每次重置都會換新，學生端用它分開存放草稿，後端用它擋下前一班的存檔。
+function classBase_() { return SpreadsheetApp.getActiveSpreadsheet().getId().slice(0, 8); }
+function epoch_() { return PropertiesService.getScriptProperties().getProperty('EPOCH') || classBase_() + ':0'; }
+function checkEpoch_(epoch) {
+  const cur = epoch_(), mine = clip_(epoch, 40);
+  if (mine ? mine !== cur : !/:0$/.test(cur)) throw new Error('老師已經換班，請重新整理網頁');   // 沒帶代號的是舊版學生端，只有還沒換過班時才放行
 }
 
 function setConfig_(c) {
@@ -154,12 +166,13 @@ function handleSave_(req) {
   const s = req.summary || {};
   const seat = clip_(s.seat, 4), aid = clip_(s.aid, 20);
   if (!seat || !aid) throw new Error('缺少座號或題目');
-  const row = [new Date(), seat, aid, clip_(s.title, 40), s.band === 'high' ? '高年級' : '中年級', clip_(s.genre, 20), clip_(s.progress, 20),
+  const row = [new Date(), seat, aid, text_(s.title, 40), s.band === 'high' ? '高年級' : '中年級', text_(s.genre, 20), text_(s.progress, 20),
     s.c1 ? '是' : '否', s.c2 ? '是' : '否', s.c3 ? '是' : '否', num_(s.turns), num_(s.helps), num_(s.cheats), num_(s.words),
-    clip_(s.essayTitle, 40), clip_(s.essay, 6000), clip_(s.review, 2000), clip_(s.status, 10), clip_(JSON.stringify(req.state || {}), 45000)];
+    text_(s.essayTitle, 40), text_(s.essay, 6000), text_(s.review, 2000), text_(s.status, 10), clip_(JSON.stringify(req.state || {}), 45000)];
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    checkEpoch_(req.epoch);   // 要在鎖裡面檢查，才不會和重置同時發生
     ensureSheets_();
     const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_WORKS);
     const n = sh.getLastRow();
@@ -178,21 +191,22 @@ function listWorks_() {
   if (!sh || sh.getLastRow() < 2) return [];
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, WORK_HEADERS.length).getValues();
   return vals.map(v => ({
-    updated: v[0] instanceof Date ? Utilities.formatDate(v[0], 'Asia/Taipei', 'MM/dd HH:mm') : String(v[0]),
+    updated: isDate_(v[0]) ? Utilities.formatDate(v[0], 'Asia/Taipei', 'MM/dd HH:mm') : String(v[0]),
     seat: String(v[1]), aid: String(v[2]), title: v[3], band: v[4], genre: v[5], progress: v[6],
     c1: v[7] === '是', c2: v[8] === '是', c3: v[9] === '是', turns: v[10], helps: v[11], cheats: v[12], words: v[13],
     essayTitle: v[14], essay: v[15], review: v[16], status: v[17], state: v[18],
   }));
 }
 
-function appendLog_(seat, aid, task, input, output, model, secs) {
+function appendLog_(epoch, seat, aid, task, input, output, model, secs) {
   try {
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
+      if (epoch !== epoch_()) return;   // 等 AI 回應時老師剛好換班，就不記到新班級
       ensureSheets_();
       SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_LOG)
-        .appendRow([new Date(), seat, aid, TASK_NAMES[task] || task, clip_(input, 3000), clip_(output, 3000), model, secs]);
+        .appendRow([new Date(), seat, aid, TASK_NAMES[task] || task, text_(input, 3000), text_(output, 3000), model, secs]);
     } finally { lock.releaseLock(); }
   } catch (e) { /* 紀錄失敗不影響學生寫作 */ }
 }
@@ -207,7 +221,7 @@ function allReviews_() {
     const key = String(v[1]) + '|' + String(v[2]), n = parseInt(v[3], 10);
     if (!(n >= 1 && n <= 4)) return;
     const o = out[key] = out[key] || {};
-    (o[n] = o[n] || []).push({ time: v[0] instanceof Date ? Utilities.formatDate(v[0], 'Asia/Taipei', 'MM/dd HH:mm') : String(v[0]),
+    (o[n] = o[n] || []).push({ time: isDate_(v[0]) ? Utilities.formatDate(v[0], 'Asia/Taipei', 'MM/dd HH:mm') : String(v[0]),
       round: num_(v[4]), decision: v[5] === '同意' ? 'ok' : 'redo', score: num_(v[6]), comment: String(v[7] || '') });
   });
   return out;
@@ -220,7 +234,7 @@ function addReview_(req) {
   try {
     ensureSheets_();
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_REVIEW)
-      .appendRow([new Date(), seat, aid, n + ' ' + GATE_NAMES[n], num_(req.round), req.decision === 'ok' ? '同意' : '請再修改', score, clip_(req.comment, 500)]);
+      .appendRow([new Date(), seat, aid, n + ' ' + GATE_NAMES[n], num_(req.round), req.decision === 'ok' ? '同意' : '請再修改', score, text_(req.comment, 500)]);
   } finally { lock.releaseLock(); }
   return (allReviews_()[seat + '|' + aid] || {})[n] || [];
 }
@@ -263,6 +277,68 @@ function addSticker_(key, kind) {
     s[kind] = (s[kind] || 0) + 1;
     saveWall_(w); return s;
   } finally { lock.releaseLock(); }
+}
+
+/* ===================== 換班：備份、重置、還原 ===================== */
+const BACKUP_SHEETS = [['works', SHEET_WORKS, WORK_HEADERS], ['log', SHEET_LOG, LOG_HEADERS], ['reviews', SHEET_REVIEW, REVIEW_HEADERS]];
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+function dataRows_(name, headers) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  return !sh || sh.getLastRow() < 2 ? [] : sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues();
+}
+// 資料的指紋：備份之後只要有學生存檔、老師審核或改設定，就會不一樣
+function stamp_() {
+  const parts = BACKUP_SHEETS.map(([, name, headers]) => {
+    const rows = dataRows_(name, headers);
+    return rows.length + '@' + rows.reduce((m, r) => Math.max(m, isDate_(r[0]) ? r[0].getTime() : 0), 0);
+  }).concat(JSON.stringify(getConfig_()), JSON.stringify(getWall_())).join('|');
+  let h = 5381;
+  for (let i = 0; i < parts.length; i++) h = ((h * 33) ^ parts.charCodeAt(i)) >>> 0;
+  return h.toString(36) + '-' + parts.length;
+}
+function backup_() {
+  return withLock_(() => {
+    const out = { app: APP_ID, kind: 'class-backup', v: 1, at: new Date().toISOString(), epoch: epoch_(), config: getConfig_(), wall: getWall_(), sheets: {}, stamp: stamp_() };
+    BACKUP_SHEETS.forEach(([key, name, headers]) => { out.sheets[key] = dataRows_(name, headers).map(r => r.map(v => isDate_(v) ? { t: v.getTime() } : v)); });
+    return out;
+  });
+}
+// 清空三張工作表和作品牆，班級名稱與指派題目也清掉。教師密碼、AI 金鑰、AI 開關、老師審核、年段與人數都保留。
+function reset_(stamp) {
+  return withLock_(() => {
+    if (!stamp || stamp !== stamp_()) throw new Error('備份之後又有新的資料，請再下載一次備份');
+    const p = PropertiesService.getScriptProperties(), c = getConfig_();
+    p.setProperty('EPOCH', classBase_() + ':' + Date.now());   // 先換代號，前一班還開著的網頁就存不進來
+    BACKUP_SHEETS.forEach(([, name]) => {
+      const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+      if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+    });
+    p.setProperty('WALL', '{}');
+    setConfig_(Object.assign(c, { className: '', assignments: [] }));
+    return getConfig_();
+  });
+}
+function restore_(b) {
+  if (!b || b.app !== APP_ID || b.kind !== 'class-backup' || b.v !== 1 || b.demo || !b.sheets) throw new Error('這不是寫作引導小教練的備份檔');
+  const data = BACKUP_SHEETS.map(([key, name, headers]) => {
+    const rows = b.sheets[key] || [];
+    if (!Array.isArray(rows) || rows.length > 20000 || rows.some(r => !Array.isArray(r) || r.length !== headers.length)) throw new Error('備份檔的內容不完整，沒有還原');
+    return [name, headers, rows.map(r => r.map(v => v && typeof v === 'object' ? new Date(Number(v.t) || 0) : typeof v === 'number' || typeof v === 'boolean' ? v : text_(v, 49000)))];
+  });
+  return withLock_(() => {
+    if (BACKUP_SHEETS.some(([, name, headers]) => dataRows_(name, headers).length)) throw new Error('目前還有學生資料，請先備份並重置，再還原');
+    ensureSheets_();
+    data.forEach(([name, headers, rows]) => { if (rows.length) SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name).getRange(2, 1, rows.length, headers.length).setValues(rows); });
+    const w = b.wall || {}, p = PropertiesService.getScriptProperties();
+    saveWall_({ pub: (w.pub || []).map(k => clip_(k, 30)), st: w.st || {} });
+    setConfig_(b.config || {});
+    p.setProperty('EPOCH', /^[\w-]{1,20}:\d{1,15}$/.test(b.epoch) ? b.epoch : classBase_() + ':' + Date.now());
+    return getConfig_();
+  });
 }
 
 /* ===================== AI ===================== */
@@ -342,6 +418,8 @@ function systemPrompt_(band) {
 function handleAi_(req) {
   const task = TASKS[req.task];
   if (!task) throw new Error('未知的 AI 環節');
+  checkEpoch_(req.epoch);
+  const epoch = epoch_();
   const seat = clip_(req.seat, 4) || '?', aid = clip_(req.aid, 20) || '?';
   rateLimit_(seat);
   const d = sanitize_(req.data || {});
@@ -349,7 +427,7 @@ function handleAi_(req) {
   const t0 = Date.now();
   const res = callModel_(systemPrompt_(d.band), user, task.schema, task.effort);
   const secs = Math.round((Date.now() - t0) / 100) / 10;
-  appendLog_(seat, aid, req.task, req.task === 'room_turn' ? (d.latest || '（開始這一段）') : userInputForLog_(req.task, d), JSON.stringify(res.data), res.model, secs);
+  appendLog_(epoch, seat, aid, req.task, req.task === 'room_turn' ? (d.latest || '（開始這一段）') : userInputForLog_(req.task, d), JSON.stringify(res.data), res.model, secs);
   return { ok: true, data: res.data, model: res.model };
 }
 
@@ -455,4 +533,7 @@ function parseJson_(text) {
 function detectProvider_(key) { return /^sk-ant-/.test(key) ? 'claude' : 'gemini'; }
 function providerName_(p) { return p === 'gemini' ? 'Google Gemini' : 'Anthropic Claude'; }
 function clip_(v, n) { return v == null ? '' : String(v).slice(0, n); }
+// 寫進儲存格的文字：開頭是「=」會被試算表當成公式（例如學生打 =.=），前面補一個空格
+function text_(v, n) { const s = clip_(v, n); return s.charAt(0) === '=' ? ' ' + s : s; }
+function isDate_(v) { return Object.prototype.toString.call(v) === '[object Date]'; }
 function num_(v) { const n = Number(v); return isFinite(n) ? n : 0; }

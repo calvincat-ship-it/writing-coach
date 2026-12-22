@@ -63,22 +63,29 @@ const Insight = {
   },
 
   /* ---------- 卡片 ---------- */
-  card(T) {
-    const all = (T.rows || []).map(r => this.metrics(r));
-    const tools = API.demo ? `<button class="btn ghost sm" data-act="tDemoLoad">載入示範班級資料</button>${all.some(m => m.demo) ? '<button class="btn plain sm" data-act="tDemoClear">清除示範資料</button>' : ''}` : '';
-    if (!all.length) return `<div class="card flow"><div class="flow-head"><h2>📊 寫作歷程分析</h2><div class="flow-tools">${tools}</div></div>
-      <p class="muted">還沒有學生開始寫。${API.demo ? '可以先載入示範班級資料（28 人，全為虛構）看看分析畫面。' : ''}</p></div>`;
-    const cnt = {}; all.forEach(m => { cnt[m.aid] = (cnt[m.aid] || 0) + 1; });
+  /* 有哪些題目、目前選哪一題（分析監控區和作品區共用） */
+  topics(T) {
+    const all = (T.rows || []).map(r => this.metrics(r)), cnt = {};
+    all.forEach(m => { cnt[m.aid] = (cnt[m.aid] || 0) + 1; });
     const aids = Object.keys(cnt);
-    if (!aids.includes(this.aid)) this.aid = aids.sort((a, b) => cnt[b] - cnt[a])[0];
+    if (!aids.includes(this.aid)) this.aid = aids.sort((a, b) => cnt[b] - cnt[a])[0] || '';
+    return { all, cnt, aids };
+  },
+  picker({ all, cnt, aids }) {
+    if (aids.length < 2) return `<span class="chip">${esc((all[0] || {}).title || '')}</span>`;
+    return `<select id="flowAid" aria-label="選擇題目">${aids.map(a => { const r = all.find(m => m.aid === a); return `<option value="${esc(a)}" ${a === this.aid ? 'selected' : ''}>${esc(r.title)}（${cnt[a]} 人）</option>`; }).join('')}</select>`;
+  },
+
+  card(T) {
+    const topics = this.topics(T), all = topics.all;
+    if (!all.length) return `<div class="card flow"><h2>📊 寫作歷程分析</h2>
+      <p class="muted">還沒有學生開始寫。${API.demo ? '可以先到首頁載入示範班級資料（28 人，全為虛構）看看分析畫面。' : ''}</p></div>`;
     const M = all.filter(m => m.aid === this.aid).sort((a, b) => (+a.seat) - (+b.seat));
     const seats = Math.max((T.cfg && +T.cfg.seats) || 0, M.length);
-    const pick = aids.length > 1 ? `<select id="flowAid" aria-label="選擇題目">${aids.map(a => { const r = all.find(m => m.aid === a); return `<option value="${esc(a)}" ${a === this.aid ? 'selected' : ''}>${esc(r.title)}（${cnt[a]} 人）</option>`; }).join('')}</select>` : `<span class="chip">${esc(M[0].title)}</span>`;
     const med = {}; [1, 2, 3, 4].forEach(n => { med[n] = this.median(this.doneTimes(M, n)); });
     const sub = M.filter(m => m.submitted), hasTime = M.some(m => m.time);
 
-    let html = `<div class="card flow"><div class="flow-head"><h2>📊 寫作歷程分析</h2><div class="flow-tools">${pick}
-      <button class="btn ghost sm" data-act="tWord">📄 匯出全班作文（Word）</button><button class="btn ghost sm" data-act="tCsv">⬇ 下載歷程資料（CSV）</button>${tools}</div></div>
+    let html = `<div class="card flow"><div class="flow-head"><h2>📊 寫作歷程分析</h2><div class="flow-tools">${this.picker(topics)}<button class="btn ghost sm" data-act="tCsv">⬇ 下載歷程資料（CSV）</button></div></div>
       ${M.some(m => m.demo) ? '<p class="demo-note">示範資料：28 人的虛構班級，只有座號；已繳交同學的作文是示範內容。</p>' : ''}
       <div class="kpis">
         <div class="kpi"><b>${M.length}<small>／${seats}</small></b><span>已開始寫</span></div>

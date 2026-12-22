@@ -6,7 +6,7 @@ const ctx = {
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
   ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ setMimeType: () => ({ text: t }) }) },
-  SpreadsheetApp: {}, Utilities: {}, UrlFetchApp: {}, console,
+  SpreadsheetApp: { getActiveSpreadsheet: () => ({ getId: () => '1TestSheetId000', getSheetByName: () => null }) }, Utilities: {}, UrlFetchApp: {}, console,
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);

@@ -40,9 +40,9 @@ function teacherBox(n) {
   if (g === 'ok') html += teacherCard(lr, g);
   else if (g === 'pending') html += `<p class="say">📮 已經送給老師了${reqRound(st, n) > 1 ? `（第 ${reqRound(st, n)} 次）` : ''}，老師看完就會告訴你。</p><p class="small muted">等待的時候，也可以繼續修改。</p>
       ${lr ? `<details class="t-prev"><summary>上一次老師的意見</summary>${teacherCard(lr, lr.decision)}</details>` : ''}<button class="btn plain" data-act="gateCheck">🔄 看看老師看完了沒</button>`;
-  else if (g === 'redo') html += teacherCard(lr, g) + `<p class="say">照老師的意見改一改，再送給老師看。</p><button class="btn orange big" ${act} ${ready ? '' : 'disabled'}>📮 改好了，再送給老師看</button>`;
+  else if (g === 'redo') html += teacherCard(lr, g) + `<p class="say">照老師的意見改一改，再送給老師看。</p>${ready ? '' : todoHTML(n)}<button class="btn orange big" ${act} ${ready ? '' : 'disabled'}>📮 改好了，再送給老師看</button>`;
   else html += ready ? `<p class="say">🎉 ${n === 4 ? '作文寫完了！' : '任務完成！'}送給老師看，老師同意後就能${n === 4 ? '完成作文' : '到下一站'}。</p><button class="btn orange big" ${act}>📮 送給老師看</button>`
-    : `<p class="muted">完成左邊的任務後，就可以送給老師看。</p>`;
+    : `<p class="muted">任務都完成，就可以送給老師看。</p>${todoHTML(n)}<button class="btn orange big" ${act} disabled>📮 送給老師看</button>`;
   return html + '</div>';
 }
 
@@ -103,12 +103,21 @@ const Review = {
     const list = this.pending(T), gate = gateOn(T.cfg);
     const time = at => at ? fmtTime(new Date(at)) : '';
     return `<div class="card queue"><div class="flow-head"><h2>📮 等老師審核 <span class="q-count ${list.length ? 'on' : ''}">${list.length}</span></h2>
-        <div class="flow-tools"><span class="small muted">${gate ? '老師審核：開啟（學生每一站都要老師同意）' : '老師審核：關閉'}</span><button class="btn ghost sm" data-act="tRefresh">↻ 重新整理</button></div></div>
-      ${!gate ? '<p class="note">老師審核目前關閉，學生不用等老師同意就能往下走。可以在「班級與題目設定」打開。</p>' : ''}
+        <div class="flow-tools"><span class="small muted">${gate ? '老師審核：開啟（學生每一站都要老師同意）' : '老師審核：關閉'}</span></div></div>
+      ${!gate ? '<p class="note">老師審核目前關閉，學生不用等老師同意就能往下走。可以到設定區打開。</p>' : ''}
       ${list.length ? `<div class="q-list">${list.map(x => `<div class="q-item"><b>${esc(x.row.seat)} 號</b><span class="q-stage" style="--c:${STAGE_META[x.n].color};--s:${STAGE_META[x.n].soft}">${STAGE_META[x.n].icon} ${GATE_NAMES[x.n]}</span>
           <span class="q-title">${esc(x.row.title)}</span><span class="small muted">${x.round > 1 ? `第 ${x.round} 次送出・` : ''}${time(x.at)}</span>
           <button class="btn sm" data-act="tReview" data-k="${esc(x.row.seat + '|' + x.row.aid)}" data-n="${x.n}">審核</button></div>`).join('')}</div>`
-        : `<p class="muted">${gate ? '目前沒有等待審核的作業 🎉' : '—'}</p>`}</div>`;
+        : `<p class="muted">${gate ? `目前沒有等待審核的作業 🎉${API.demo && !(T.rows || []).length ? '　想試用的話，可以先到首頁載入示範班級資料。' : ''}` : '—'}</p>`}</div>`;
+  },
+
+  /* 全班每一站的審核狀況 */
+  statusCard(T) {
+    const R = (T.rows || []).slice().sort((a, b) => (+a.seat) - (+b.seat) || String(a.aid).localeCompare(String(b.aid)));
+    if (!R.length) return '';
+    const many = new Set(R.map(r => r.aid)).size > 1;
+    return `<div class="card"><div class="flow-head"><h2>🗂 全班審核狀況</h2><span class="small muted">✅ 同意　⏳ 等老師審核　🔁 請學生再修改　· 還沒送</span></div>
+      <div class="gate-grid">${R.map(r => `<button class="gate-one" data-act="tView" data-k="${esc(r.seat + '|' + r.aid)}" title="看這位學生的完整紀錄"><b>${esc(r.seat)} 號</b>${this.cell(T, r)}${many ? `<small class="muted">${esc(r.title)}</small>` : ''}</button>`).join('')}</div></div>`;
   },
 
   stageContent(st, n, row) {
